@@ -3,24 +3,56 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#58cc02">
   <title>Concurseira</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231f7a4d'/><text x='16' y='22' text-anchor='middle' font-size='16' fill='white'>C</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%2358cc02'/><circle cx='16' cy='17' r='9' fill='%23fff'/><circle cx='13' cy='16' r='1.6' fill='%233c3c3c'/><circle cx='19' cy='16' r='1.6' fill='%233c3c3c'/><path d='M12 20c1.4 1.6 6.6 1.6 8 0' stroke='%233c3c3c' stroke-width='1.4' fill='none' stroke-linecap='round'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/styles.css">
 </head>
 <body>
   <header class="topo">
-    <div>
-      <p class="marca">Concurseira</p>
-      <p class="sub">Lição curta de concurso, com o caminho da questão.</p>
+    <div class="marca-bloco">
+      <svg class="mascote mascote-mini" viewBox="0 0 80 80" aria-hidden="true">
+        <ellipse cx="40" cy="72" rx="18" ry="4" fill="#d7f5b8"/>
+        <circle cx="22" cy="22" r="10" fill="#7ed321"/>
+        <circle cx="58" cy="22" r="10" fill="#7ed321"/>
+        <circle cx="22" cy="22" r="5" fill="#c8f58a"/>
+        <circle cx="58" cy="22" r="5" fill="#c8f58a"/>
+        <circle cx="40" cy="42" r="24" fill="#58cc02"/>
+        <circle cx="40" cy="46" r="16" fill="#fff"/>
+        <circle cx="34" cy="44" r="3.2" fill="#3c3c3c"/>
+        <circle cx="46" cy="44" r="3.2" fill="#3c3c3c"/>
+        <circle cx="35.2" cy="43" r="1.1" fill="#fff"/>
+        <circle cx="47.2" cy="43" r="1.1" fill="#fff"/>
+        <path d="M33 52c2.4 3.2 11.6 3.2 14 0" stroke="#3c3c3c" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+        <rect x="52" y="50" width="16" height="4" rx="2" fill="#ffc800" transform="rotate(28 60 52)"/>
+      </svg>
+      <div>
+        <p class="marca">Concurseira</p>
+        <p class="sub">Lição curta de concurso</p>
+      </div>
     </div>
-    <nav id="nav" class="nav" hidden>
-      <button type="button" data-tela="inicio">Hoje</button>
-      <button type="button" data-tela="trilha">Trilha</button>
-      <button type="button" data-tela="catalogo">Concursos</button>
-      <button type="button" data-tela="filtros">Filtros</button>
-      <button type="button" data-tela="perfil">Perfil</button>
-    </nav>
+    <div id="hud" class="hud" hidden>
+      <div class="hud-item hud-ofensiva" title="Ofensiva">
+        <span class="hud-ico" aria-hidden="true">🔥</span>
+        <strong id="hud-ofensiva-n">0</strong>
+      </div>
+      <div class="hud-item hud-meta" id="hud-meta">Meta: 1 lição</div>
+    </div>
+    <div id="hud-licao" class="hud-licao" hidden>
+      <div class="progresso" id="hud-progresso" aria-hidden="true"><span></span></div>
+      <p class="hud-licao-txt" id="hud-licao-txt">Questão</p>
+    </div>
   </header>
+  <nav id="nav" class="nav" hidden>
+    <button type="button" data-tela="inicio"><span class="nav-ico" aria-hidden="true">☀</span>Hoje</button>
+    <button type="button" data-tela="trilha"><span class="nav-ico" aria-hidden="true">◆</span>Trilha</button>
+    <button type="button" data-tela="catalogo"><span class="nav-ico" aria-hidden="true">▣</span>Concursos</button>
+    <button type="button" data-tela="filtros"><span class="nav-ico" aria-hidden="true">☰</span>Filtros</button>
+    <button type="button" data-tela="perfil"><span class="nav-ico" aria-hidden="true">☺</span>Perfil</button>
+  </nav>
   <main id="app" class="app"></main>
   <script src="js/filters.js"></script>
   <script src="js/progresso.js"></script>

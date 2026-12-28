@@ -247,6 +247,55 @@
     return q.alternativas[escolha] || "nenhuma";
   }
 
+  function htmlMascote(classe) {
+    return `<svg class="mascote ${classe || "mascote-grande"}" viewBox="0 0 80 80" aria-hidden="true">
+      <ellipse cx="40" cy="72" rx="18" ry="4" fill="#d7f5b8"/>
+      <circle cx="22" cy="22" r="10" fill="#7ed321"/>
+      <circle cx="58" cy="22" r="10" fill="#7ed321"/>
+      <circle cx="22" cy="22" r="5" fill="#c8f58a"/>
+      <circle cx="58" cy="22" r="5" fill="#c8f58a"/>
+      <circle cx="40" cy="42" r="24" fill="#58cc02"/>
+      <circle cx="40" cy="46" r="16" fill="#fff"/>
+      <circle cx="34" cy="44" r="3.2" fill="#3c3c3c"/>
+      <circle cx="46" cy="44" r="3.2" fill="#3c3c3c"/>
+      <circle cx="35.2" cy="43" r="1.1" fill="#fff"/>
+      <circle cx="47.2" cy="43" r="1.1" fill="#fff"/>
+      <path d="M33 52c2.4 3.2 11.6 3.2 14 0" stroke="#3c3c3c" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+      <rect x="52" y="50" width="16" height="4" rx="2" fill="#ffc800" transform="rotate(28 60 52)"/>
+    </svg>`;
+  }
+
+  function htmlPassos(atual, total) {
+    let html = `<div class="passos" aria-hidden="true">`;
+    for (let i = 1; i <= total; i += 1) html += `<span class="${i <= atual ? "feito" : ""}"></span>`;
+    return html + `</div>`;
+  }
+
+  function atualizarHud() {
+    const hud = document.getElementById("hud");
+    const hudLicao = document.getElementById("hud-licao");
+    const temPerfil = !!estado.perfil;
+    hud.hidden = !temPerfil;
+    document.body.classList.toggle("tem-perfil", temPerfil);
+    const emLicao = estado.tela === "licao" && !!estado.sessao;
+    document.body.classList.toggle("em-licao", emLicao);
+    hudLicao.hidden = !emLicao;
+    if (temPerfil) {
+      const p = estado.perfil.progresso;
+      document.getElementById("hud-ofensiva-n").textContent = String(p.ofensiva || 0);
+      const feita = p.ultimaLicao === hojeSP();
+      document.getElementById("hud-meta").textContent = feita ? "Meta feita" : "Meta: 1 lição";
+    }
+    if (emLicao) {
+      const s = estado.sessao;
+      const total = s.questoes.length || 1;
+      const pct = Math.max(8, Math.round((s.indice / total) * 100));
+      document.querySelector("#hud-progresso > span").style.width = pct + "%";
+      const rotulo = s.modo === "simulado" ? "Simulado" : "Questão";
+      document.getElementById("hud-licao-txt").textContent = rotulo + " " + (s.indice + 1) + " de " + total;
+    }
+  }
+
   function render() {
     nav.hidden = !estado.perfil;
     nav.querySelectorAll("button").forEach((b) => {
@@ -255,6 +304,8 @@
     });
     if (!estado.perfil && estado.tela !== "conta" && estado.tela !== "onboarding") estado.tela = "conta";
     if (estado.perfil && !estado.perfil.nome && estado.tela !== "conta") estado.tela = "conta";
+    nav.hidden = !estado.perfil;
+    atualizarHud();
     const telas = {
       conta: telaConta,
       onboarding: telaOnboarding,
@@ -273,14 +324,15 @@
   function telaConta() {
     const nomeAtual = (estado.perfil && estado.perfil.nome) || estado.nomeRascunho || "";
     app.innerHTML = `
-      <section class="cartao">
+      <section class="cartao inicio-jogo">
+        ${htmlMascote("mascote-grande")}
         <h1>Como você quer ser chamada?</h1>
         <p>Informe um nome ou apelido. Não pedimos e-mail nem senha.</p>
         <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Trocar de aparelho, de navegador ou limpar os dados apaga o estudo que não foi baixado.</p>
         <label class="campo">Nome ou apelido
           <input id="nome" type="text" maxlength="40" value="${texto(nomeAtual)}" placeholder="Como prefere ser chamada" autocomplete="nickname">
         </label>
-        <button class="btn principal" id="seguir-conta" ${nomeAtual.trim() ? "" : "disabled"}>Continuar</button>
+        <button class="btn principal gigante" id="seguir-conta" ${nomeAtual.trim() ? "" : "disabled"}>Continuar</button>
       </section>
       ${htmlLevarProgresso(false)}`;
     const campo = document.getElementById("nome");
@@ -312,6 +364,7 @@
     if (passo === 1) {
       app.innerHTML = `
         <section class="cartao">
+          ${htmlPassos(1, 4)}
           <h1>Onde você vai prestar concurso?</h1>
           <p>A primeira versão cobre São Paulo. A lista de municípios vem do IBGE.</p>
           <label class="campo">UF
@@ -324,7 +377,7 @@
           </label>
           <div class="lista-mun" id="lista"></div>
           <p class="muted" id="mun-escolhido">${r.municipioId ? "Escolhido: " + texto(nomeMunicipio(r.municipioId)) : "Nenhum município escolhido."}</p>
-          <button class="btn principal" id="seguir" ${r.municipioId ? "" : "disabled"}>Continuar</button>
+          <button class="btn principal gigante" id="seguir" ${r.municipioId ? "" : "disabled"}>Continuar</button>
         </section>`;
       const lista = document.getElementById("lista");
       const termo = estado.buscaMun.trim().toLowerCase();
@@ -361,6 +414,7 @@
     if (passo === 2) {
       app.innerHTML = `
         <section class="cartao">
+          ${htmlPassos(2, 4)}
           <h1>Capital, interior ou os dois?</h1>
           <p>Você estuda a partir de <strong>${texto(nomeMunicipio(r.municipioId))}</strong>.</p>
           <div class="linha" id="recorte"></div>
@@ -390,6 +444,7 @@
     if (passo === 3) {
       app.innerHTML = `
         <section class="cartao">
+          ${htmlPassos(3, 4)}
           <h1>Escolaridade</h1>
           <p>Pode marcar mais de uma.</p>
           <div class="linha" id="esc"></div>
@@ -431,6 +486,8 @@
     const recorteNome = { capital: "capital", interior: "interior", ambos: "capital e interior" }[r.recorte];
     app.innerHTML = `
       <section class="cartao">
+        ${htmlPassos(4, 4)}
+        ${htmlMascote("mascote-grande")}
         <h1>Seu recorte</h1>
         <p>${texto(estado.nomeRascunho)}, você vai ver concursos de <strong>${texto(nomeMunicipio(r.municipioId))}</strong>, do estado de São Paulo${r.verNacionais ? " e os nacionais" : ""}.</p>
         <p>Capital/interior: ${texto(recorteNome)}.</p>
@@ -439,7 +496,7 @@
         <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
         <div class="linha">
           <button class="btn" id="voltar">Voltar</button>
-          <button class="btn principal" id="confirmar">Confirmar e ir para a lição</button>
+          <button class="btn principal gigante" id="confirmar">Confirmar e ir para a lição</button>
         </div>
       </section>`;
     document.getElementById("voltar").onclick = () => { r.passo = 3; render(); };
@@ -479,17 +536,23 @@
     const feita = p.ultimaLicao === hojeSP();
     const n = concursosFiltrados().length;
     app.innerHTML = `
-      <section class="cartao">
-        <p class="pill">Ofensiva: ${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</p>
+      <section class="cartao inicio-jogo">
+        ${htmlMascote("mascote-grande")}
         <h1>Lição do dia</h1>
         <p>${texto(estado.perfil.nome)}, meta curta: uma lição de 8 a 12 minutos. ${feita ? "A lição de hoje já foi feita. Você pode treinar de novo." : "Concluir a lição mantém a ofensiva."}</p>
+        <div class="stats">
+          <div class="stat fogo"><span>Ofensiva</span><strong>${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</strong></div>
+          <div class="stat meta"><span>Meta de hoje</span><strong>${feita ? "Feita" : "1 lição"}</strong></div>
+        </div>
         <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
         <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
         ${estado.mensagemProgresso ? `<p class="${estado.erroProgresso ? "ruim" : "ok"}">${texto(estado.mensagemProgresso)}</p>` : ""}
-        <div class="linha">
-          <button class="btn principal" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
-          <button class="btn" id="revisao">Revisar</button>
-          <button class="btn" id="simulado">Simulado curto</button>
+        <div class="acoes-inicio">
+          <button class="btn principal gigante" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
+          <div class="acoes-sec">
+            <button class="btn" id="revisao">Revisar</button>
+            <button class="btn" id="simulado">Simulado curto</button>
+          </div>
         </div>
       </section>
       <section class="cartao">
@@ -503,25 +566,37 @@
 
   function telaTrilha() {
     const prog = estado.perfil.progresso.habilidades;
-    app.innerHTML = `<section class="cartao"><h1>Trilha por matéria</h1><p class="muted">A habilidade fica avançada com pelo menos 3 acertos e depois de passar pelo loop de ensino, inclusive quando você erra e lê a explicação.</p></section>`;
-    DATA.materias.forEach((m) => {
-      const card = document.createElement("section");
-      card.className = "cartao";
-      card.innerHTML = `<h2>${texto(m.nome)}</h2>`;
-      DATA.habilidades.filter((h) => h.materia === m.id).forEach((h) => {
+    app.innerHTML = `<section class="cartao"><h1>Trilha</h1><p class="muted">A habilidade fica avançada com pelo menos 3 acertos e depois de passar pelo loop de ensino, inclusive quando você erra e lê a explicação.</p></section>`;
+    DATA.materias.forEach((m, mi) => {
+      const bloco = document.createElement("section");
+      bloco.className = "unidade";
+      bloco.innerHTML = `<header class="unidade-topo"><p class="unidade-kicker">Unidade ${mi + 1}</p><h2>${texto(m.nome)}</h2></header><div class="caminho"></div>`;
+      const caminho = bloco.querySelector(".caminho");
+      DATA.habilidades.filter((h) => h.materia === m.id).forEach((h, i) => {
         const p = prog[h.id] || { acertos: 0, vistas: 0, loop: false };
         const avancada = habilidadeAvancada(p);
-        const row = document.createElement("div");
-        row.className = "materia";
-        row.innerHTML = `<div><strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${texto(h.ensino)}</div><div class="muted">${avancada ? "Passou pelo loop e acertou o bastante." : (p.loop ? "Já passou pelo loop. Faltam acertos para avançar." : "Ainda não passou pelo loop desta habilidade.")}</div></div><div>${p.acertos}/${p.vistas || 0}</div>`;
+        const fraca = habilidadeEhFraca(h.id);
+        const no = document.createElement("div");
+        no.className = "no " + (i % 2 ? "direita" : "esquerda") + (avancada ? " avancada" : "") + (fraca && !avancada ? " fraca" : "");
+        const bola = document.createElement("button");
+        bola.type = "button";
+        bola.className = "no-bola";
+        bola.textContent = avancada ? "★" : String(i + 1);
+        bola.setAttribute("aria-label", "Treinar " + h.nome);
+        bola.onclick = () => iniciarLicao("assunto", h.id);
+        const info = document.createElement("div");
+        info.className = "no-info";
+        info.innerHTML = `<strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${texto(h.ensino)}</div><div class="muted">${p.acertos}/${p.vistas || 0} · ${avancada ? "Passou pelo loop e acertou o bastante." : (p.loop ? "Já passou pelo loop. Faltam acertos para avançar." : "Ainda não passou pelo loop desta habilidade.")}</div>`;
         const btn = document.createElement("button");
         btn.className = "btn";
         btn.textContent = "Treinar";
         btn.onclick = () => iniciarLicao("assunto", h.id);
-        row.appendChild(btn);
-        card.appendChild(row);
+        info.appendChild(btn);
+        no.appendChild(bola);
+        no.appendChild(info);
+        caminho.appendChild(no);
       });
-      app.appendChild(card);
+      app.appendChild(bloco);
     });
   }
 
@@ -1009,35 +1084,35 @@
     } else if (s.fase === "comando") {
       corpo += `<div class="comando" id="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<button class="btn principal" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button>`;
+      corpo += `<button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button>`;
     } else if (s.fase === "estilo") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<button class="btn principal" id="ir-responder">Responder</button>`;
+      corpo += `<button class="btn principal gigante" id="ir-responder">Responder</button>`;
     } else if (s.fase === "responder" || s.fase === "eliminar") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       if (q.formato === "certo_errado") corpo += `<p class="aviso">No treino de certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
       corpo += `<p>${texto(q.enunciado)}</p><div id="alts"></div>`;
       if (q.formato === "multipla") corpo += `<p class="muted">Toque de novo numa alternativa para descartá-la. Isso é opcional e não muda a nota.</p>`;
-      corpo += `<button class="btn principal" id="conferir">Conferir</button>`;
+      corpo += `<button class="btn principal gigante" id="conferir">Conferir</button>`;
     } else if (s.fase === "explicar") {
       const ultimo = s.resultados[s.resultados.length - 1];
       marcarLoop(q.habilidade);
       salvar();
       if (ultimo.acertou) {
-        corpo += `<p class="ok">Você acertou.</p>`;
+        corpo += `<p class="feedback ok">Você acertou.</p>`;
         corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
       } else {
-        corpo += `<p class="ruim">Você errou. Você marcou: ${texto(escolhaTexto(q, ultimo.escolha, ultimo.branco))}.</p>`;
+        corpo += `<p class="feedback ruim">Você errou. Você marcou: ${texto(escolhaTexto(q, ultimo.escolha, ultimo.branco))}.</p>`;
         corpo += `<p>${texto(q.explicacao.texto)}</p>`;
         corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
       }
       corpo += `<div id="alts"></div>`;
       if (ultimo.acertou) corpo += `<p>${texto(q.explicacao.texto)}</p>`;
       if (q.lei) corpo += `<p class="muted">${texto(q.lei)}</p>`;
-      corpo += `<button class="btn principal" id="seguir">Seguir</button>`;
+      corpo += `<button class="btn principal gigante" id="seguir">Seguir</button>`;
     }
     corpo += `</section>`;
     app.innerHTML = corpo;
@@ -1048,7 +1123,8 @@
         const b = document.createElement("button");
         b.type = "button";
         b.className = "alternativa";
-        b.textContent = alt;
+        const letra = q.formato === "certo_errado" ? (alt === "Certo" ? "C" : "E") : String.fromCharCode(65 + i);
+        b.innerHTML = `<span class="letra">${letra}</span><span class="alt-texto">${texto(alt)}</span>`;
         const valor = q.formato === "certo_errado" ? alt : i;
         if (s.escolha === valor) b.classList.add("escolhida");
         if (s.descartadas.includes(i)) b.classList.add("descartada");
@@ -1194,13 +1270,14 @@
     const pior = erros[0] ? DATA.questoes.find((q) => q.id === erros[0].id) : null;
     const formatoFim = s.modo === "simulado" && s.avisoFormato ? `<p>${texto(s.avisoFormato)}</p>` : "";
     app.innerHTML = `
-      <section class="cartao">
+      <section class="cartao inicio-jogo">
+        ${htmlMascote("mascote-grande")}
         <h1>${s.modo === "simulado" ? "Fim do simulado" : "Lição concluída"}</h1>
         ${formatoFim}
         <p>${texto(nota)}</p>
         <p>${pior ? "O erro mais importante: " + texto(pior.explicacao.texto) : "Nenhum erro nesta série."}</p>
         <p class="muted">${erros.length ? "A revisão dos próximos dias traz as questões erradas e as habilidades fracas." : "A revisão usa erros e habilidades com taxa de acerto abaixo de 70%."}</p>
-        <button class="btn principal" id="voltar-inicio">Voltar ao início</button>
+        <button class="btn principal gigante" id="voltar-inicio">Voltar ao início</button>
       </section>`;
     document.getElementById("voltar-inicio").onclick = () => { estado.sessao = null; estado.tela = "inicio"; render(); };
   }
