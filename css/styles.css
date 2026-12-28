@@ -62,7 +62,7 @@ h1, h2, h3 { margin-top: 0; }
 .grade { display: grid; gap: 12px; }
 .linha { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 label.campo { display: grid; gap: 6px; margin: 12px 0; }
-input[type="search"], input[type="text"], select {
+input[type="search"], input[type="text"], input[type="file"], select {
   width: 100%;
   padding: 10px 12px;
   border-radius: 12px;

@@ -1,5 +1,6 @@
 (function () {
   const F = window.ConcurseiraFilters;
+  const P = window.ConcurseiraProgresso;
   const DATA = window.CONCURSEIRA_DATA;
   const STORE = "concurseira-v1";
   const app = document.getElementById("app");
@@ -28,7 +29,10 @@
     concursoId: null,
     nomeRascunho: "",
     bancaAberta: "",
-    rascunho: rascunhoPadrao()
+    rascunho: rascunhoPadrao(),
+    restauracaoPendente: null,
+    mensagemProgresso: "",
+    erroProgresso: false
   };
 
   function rascunhoPadrao() {
@@ -272,12 +276,13 @@
       <section class="cartao">
         <h1>Como você quer ser chamada?</h1>
         <p>Informe um nome ou apelido. Não pedimos e-mail nem senha.</p>
-        <p class="aviso">O progresso fica neste navegador. Trocar de aparelho, de navegador ou limpar os dados apaga o estudo.</p>
+        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Trocar de aparelho, de navegador ou limpar os dados apaga o estudo que não foi baixado.</p>
         <label class="campo">Nome ou apelido
           <input id="nome" type="text" maxlength="40" value="${texto(nomeAtual)}" placeholder="Como prefere ser chamada" autocomplete="nickname">
         </label>
         <button class="btn principal" id="seguir-conta" ${nomeAtual.trim() ? "" : "disabled"}>Continuar</button>
-      </section>`;
+      </section>
+      ${htmlLevarProgresso(false)}`;
     const campo = document.getElementById("nome");
     const botao = document.getElementById("seguir-conta");
     campo.oninput = () => {
@@ -297,6 +302,7 @@
       }
       render();
     };
+    ligarLevarProgresso();
     campo.focus();
   }
 
@@ -430,7 +436,7 @@
         <p>Capital/interior: ${texto(recorteNome)}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}.</p>
         <p class="aviso">${texto(DATA.avisoCatalogo)}</p>
-        <p class="muted">O progresso fica neste navegador.</p>
+        <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
         <div class="linha">
           <button class="btn" id="voltar">Voltar</button>
           <button class="btn principal" id="confirmar">Confirmar e ir para a lição</button>
@@ -478,7 +484,8 @@
         <h1>Lição do dia</h1>
         <p>${texto(estado.perfil.nome)}, meta curta: uma lição de 8 a 12 minutos. ${feita ? "A lição de hoje já foi feita. Você pode treinar de novo." : "Concluir a lição mantém a ofensiva."}</p>
         <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
-        <p class="muted">O progresso fica neste navegador.</p>
+        <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
+        ${estado.mensagemProgresso ? `<p class="${estado.erroProgresso ? "ruim" : "ok"}">${texto(estado.mensagemProgresso)}</p>` : ""}
         <div class="linha">
           <button class="btn principal" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
           <button class="btn" id="revisao">Revisar</button>
@@ -719,7 +726,7 @@
         <p>Nacionais: ${r.verNacionais ? "sim" : "não"}. Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}</p>
         <p>Ofensiva: ${estado.perfil.progresso.ofensiva}. Lições concluídas: ${estado.perfil.progresso.licoes}.</p>
-        <p class="aviso">O progresso fica neste navegador. Não há e-mail nem senha. Trocar de região refaz o catálogo e não apaga as matérias.</p>
+        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Não há e-mail nem senha. Trocar de região refaz o catálogo e não apaga as matérias.</p>
         <label class="campo">Nome ou apelido
           <input id="nome-perfil" type="text" maxlength="40" value="${texto(estado.perfil.nome)}">
         </label>
@@ -727,7 +734,8 @@
           <button class="btn" id="salvar-nome">Salvar nome</button>
           <button class="btn principal" id="trocar">Trocar região</button>
         </div>
-      </section>`;
+      </section>
+      ${htmlLevarProgresso(true)}`;
     document.getElementById("salvar-nome").onclick = () => {
       const nome = document.getElementById("nome-perfil").value.trim();
       if (!nome) return;
@@ -744,6 +752,126 @@
       estado.tela = "onboarding";
       render();
     };
+    ligarLevarProgresso();
+  }
+
+  function htmlLevarProgresso(podeBaixar) {
+    const pendente = estado.restauracaoPendente;
+    const classeMsg = estado.erroProgresso ? "ruim" : "ok";
+    return `
+      <section class="cartao">
+        <h2>Levar o progresso</h2>
+        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. O arquivo guarda nome, região, filtros e progresso. Não pedimos e-mail nem senha.</p>
+        ${podeBaixar ? `<p><button class="btn principal" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a conta local estiver pronta.</p>`}
+        <label class="campo">Restaurar um arquivo da Concurseira
+          <input id="arquivo-progresso" type="file" accept="application/json,.json">
+        </label>
+        <p class="muted">Restaurar substitui o progresso deste navegador, depois da sua confirmação. A Concurseira só lê o arquivo; não executa o conteúdo.</p>
+        <p id="msg-progresso" class="${classeMsg}">${texto(estado.mensagemProgresso || "")}</p>
+        ${pendente ? `
+          <div class="aviso" id="confirmar-restauracao">
+            <p>Restaurar o arquivo de <strong>${texto(pendente.nome)}</strong> substitui o nome, a região, os filtros e o progresso deste navegador.</p>
+            <div class="linha">
+              <button class="btn" type="button" id="cancelar-restauracao">Cancelar</button>
+              <button class="btn principal" type="button" id="confirmar-restauracao-btn">Substituir progresso deste navegador</button>
+            </div>
+          </div>` : ""}
+      </section>`;
+  }
+
+  function opcoesProgresso() {
+    return {
+      municipios: estado.municipios,
+      habilidades: DATA.habilidades.map((h) => h.id)
+    };
+  }
+
+  function baixarProgresso() {
+    const pacote = P.montarExportacao(estado.perfil);
+    if (!pacote) {
+      estado.erroProgresso = true;
+      estado.mensagemProgresso = "Não foi possível montar o arquivo de progresso.";
+      render();
+      return;
+    }
+    const blob = new Blob([JSON.stringify(pacote, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "concurseira-progresso.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    estado.erroProgresso = false;
+    estado.mensagemProgresso = "Arquivo baixado. Guarde-o para restaurar em outro navegador.";
+    render();
+  }
+
+  function aplicarRestauracao() {
+    const perfil = estado.restauracaoPendente;
+    if (!perfil) return;
+    estado.perfil = perfil;
+    garantirProgresso(estado.perfil);
+    estado.nomeRascunho = perfil.nome;
+    estado.restauracaoPendente = null;
+    estado.erroProgresso = false;
+    estado.mensagemProgresso = "Progresso restaurado neste navegador.";
+    estado.sessao = null;
+    estado.tela = "inicio";
+    salvar();
+    render();
+  }
+
+  function ligarLevarProgresso() {
+    const baixar = document.getElementById("baixar-progresso");
+    if (baixar) baixar.onclick = baixarProgresso;
+    const input = document.getElementById("arquivo-progresso");
+    if (input) {
+      input.onchange = () => {
+        const arquivo = input.files && input.files[0];
+        if (!arquivo) return;
+        if (arquivo.size > P.TAMANHO_MAX) {
+          estado.restauracaoPendente = null;
+          estado.erroProgresso = true;
+          estado.mensagemProgresso = "Este arquivo é grande demais para ser um progresso da Concurseira.";
+          render();
+          return;
+        }
+        const leitor = new FileReader();
+        leitor.onload = () => {
+          const lido = P.lerTexto(String(leitor.result || ""), opcoesProgresso());
+          if (!lido.ok) {
+            estado.restauracaoPendente = null;
+            estado.erroProgresso = true;
+            estado.mensagemProgresso = lido.erro;
+          } else {
+            estado.restauracaoPendente = lido.perfil;
+            estado.erroProgresso = false;
+            estado.mensagemProgresso = "";
+          }
+          render();
+        };
+        leitor.onerror = () => {
+          estado.restauracaoPendente = null;
+          estado.erroProgresso = true;
+          estado.mensagemProgresso = "Não foi possível ler o arquivo.";
+          render();
+        };
+        leitor.readAsText(arquivo);
+      };
+    }
+    const cancelar = document.getElementById("cancelar-restauracao");
+    if (cancelar) {
+      cancelar.onclick = () => {
+        estado.restauracaoPendente = null;
+        estado.erroProgresso = false;
+        estado.mensagemProgresso = "Restauração cancelada. O progresso deste navegador continua igual.";
+        render();
+      };
+    }
+    const confirmar = document.getElementById("confirmar-restauracao-btn");
+    if (confirmar) confirmar.onclick = aplicarRestauracao;
   }
 
   function questoesDaRevisao() {
