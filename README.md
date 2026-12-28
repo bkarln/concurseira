@@ -6,6 +6,8 @@ A estudante informa um nome ou apelido. Não há e-mail nem senha. O progresso c
 
 O catálogo é pequeno e manual. Ele não lista todos os concursos do estado. As questões desta versão são originais.
 
+O repositório público está em https://github.com/bkarln/concurseira. A publicação no GitHub Pages usa a branch `main`.
+
 ## Como rodar
 
 Abra a pasta com um servidor estático, por exemplo:
