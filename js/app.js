@@ -1,0 +1,1107 @@
+(function () {
+  const F = window.ConcurseiraFilters;
+  const DATA = window.CONCURSEIRA_DATA;
+  const STORE = "concurseira-v1";
+  const app = document.getElementById("app");
+  const nav = document.getElementById("nav");
+  const FAMILIAS = [
+    ["prefeitura", "Prefeitura"], ["camara", "Câmara"], ["autarquia", "Autarquia"],
+    ["administrativo", "Administrativo"], ["educacao", "Educação"], ["policia", "Polícia"],
+    ["fiscal", "Fiscal"], ["bancario", "Bancário"], ["tribunal", "Tribunal"],
+    ["saude", "Saúde"], ["legislativo", "Legislativo"], ["conselho", "Conselho"]
+  ];
+  const ESCOLARIDADES = {
+    fundamental: "Fundamental",
+    medio: "Médio",
+    tecnico: "Técnico",
+    superior: "Superior",
+    geral: "Geral"
+  };
+  const TIPOS = { concurso: "Concurso", processo_seletivo: "Processo seletivo" };
+
+  const estado = {
+    tela: "conta",
+    municipios: [],
+    perfil: null,
+    sessao: null,
+    buscaMun: "",
+    concursoId: null,
+    nomeRascunho: "",
+    bancaAberta: "",
+    rascunho: rascunhoPadrao()
+  };
+
+  function rascunhoPadrao() {
+    return {
+      uf: "SP",
+      municipioId: null,
+      recorte: "ambos",
+      verNacionais: true,
+      verOutrasCidades: false,
+      escolaridade: ["medio"],
+      familia: []
+    };
+  }
+
+  function hojeSP() {
+    return F.hojeSaoPaulo();
+  }
+
+  function ontemSP() {
+    const d = new Date(hojeSP() + "T12:00:00-03:00");
+    d.setDate(d.getDate() - 1);
+    return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  }
+
+  function carregar() {
+    try { return JSON.parse(localStorage.getItem(STORE) || "null"); }
+    catch (e) { return null; }
+  }
+
+  function salvar() {
+    localStorage.setItem(STORE, JSON.stringify(estado.perfil));
+  }
+
+  function progressoVazio() {
+    const habilidades = {};
+    DATA.habilidades.forEach((h) => {
+      habilidades[h.id] = { acertos: 0, erros: 0, vistas: 0, loop: false };
+    });
+    return {
+      habilidades,
+      erros: [],
+      ofensiva: 0,
+      ultimaLicao: null,
+      licoes: 0
+    };
+  }
+
+  function garantirProgresso(perfil) {
+    if (!perfil.progresso) perfil.progresso = progressoVazio();
+    DATA.habilidades.forEach((h) => {
+      const p = perfil.progresso.habilidades[h.id] || { acertos: 0, erros: 0, vistas: 0 };
+      if (typeof p.loop !== "boolean") p.loop = false;
+      perfil.progresso.habilidades[h.id] = p;
+    });
+    if (!Array.isArray(perfil.progresso.erros)) perfil.progresso.erros = [];
+    if (!perfil.filtros) perfil.filtros = { esfera: [], familia: [], orgao: "", cargo: "", banca: [], materia: [], tipo: [], modo: "licao" };
+    if (!Array.isArray(perfil.filtros.tipo)) perfil.filtros.tipo = [];
+    if (!Array.isArray(perfil.filtros.banca)) perfil.filtros.banca = [];
+    if (!Array.isArray(perfil.filtros.familia)) perfil.filtros.familia = [];
+  }
+
+  function filtrosAtuais() {
+    const p = estado.perfil;
+    return {
+      esfera: p.filtros.esfera || [],
+      familia: p.filtros.familia || [],
+      orgao: p.filtros.orgao || "",
+      cargo: p.filtros.cargo || "",
+      banca: p.filtros.banca || [],
+      escolaridade: p.regiao.escolaridade || [],
+      materia: p.filtros.materia || [],
+      tipo: p.filtros.tipo || [],
+      modo: p.filtros.modo || "licao"
+    };
+  }
+
+  function concursosFiltrados() {
+    const f = filtrosAtuais();
+    return DATA.concursos.filter((c) => F.passaFiltros(c, estado.perfil.regiao, f));
+  }
+
+  function questoesDoRecorte() {
+    const f = filtrosAtuais();
+    return DATA.questoes.filter((q) => {
+      if (!q.origem || !q.explicacao || !q.explicacao.texto || !q.explicacao.revisadoPor) return false;
+      if (f.materia.length && !f.materia.includes(q.materia)) return false;
+      if (f.escolaridade.length && q.escolaridade && q.escolaridade !== "geral" && !f.escolaridade.includes(q.escolaridade)) return false;
+      return true;
+    });
+  }
+
+  function preferirBanca(lista) {
+    const bancas = filtrosAtuais().banca;
+    if (!bancas.length) return lista.slice();
+    const preferidas = lista.filter((q) => bancas.includes(q.bancaEstilo));
+    const resto = lista.filter((q) => !bancas.includes(q.bancaEstilo));
+    return preferidas.concat(resto);
+  }
+
+  function habilidadeFraca() {
+    const prog = estado.perfil.progresso.habilidades;
+    return DATA.habilidades.slice().sort((a, b) => {
+      const pa = prog[a.id] || { acertos: 0, vistas: 0 };
+      const pb = prog[b.id] || { acertos: 0, vistas: 0 };
+      const ra = pa.vistas ? pa.acertos / pa.vistas : 0;
+      const rb = pb.vistas ? pb.acertos / pb.vistas : 0;
+      return ra - rb || pa.vistas - pb.vistas;
+    });
+  }
+
+  function habilidadeEhFraca(id) {
+    const p = estado.perfil.progresso.habilidades[id] || { acertos: 0, vistas: 0 };
+    return p.vistas >= 2 && (p.acertos / p.vistas) < 0.7;
+  }
+
+  function habilidadeAvancada(p) {
+    return !!(p && p.acertos >= 3 && p.loop);
+  }
+
+  function montarLicao() {
+    const banco = preferirBanca(questoesDoRecorte());
+    if (banco.length < 6) return { erro: "O filtro de matéria ou escolaridade deixou menos de 6 questões. Solte um filtro para montar a lição." };
+    const ordem = habilidadeFraca();
+    const escolhidas = [];
+    const usadas = new Set();
+    ordem.forEach((h) => {
+      const q = banco.find((item) => item.habilidade === h.id && !usadas.has(item.id));
+      if (q && escolhidas.length < 7) {
+        escolhidas.push(q);
+        usadas.add(q.id);
+      }
+    });
+    ordem.forEach((h) => {
+      banco.filter((q) => q.habilidade === h.id).forEach((q) => {
+        const reserva = banco.filter((item) => item.habilidade === h.id && !usadas.has(item.id)).length;
+        if (escolhidas.length < 7 && !usadas.has(q.id) && reserva > 1) {
+          escolhidas.push(q);
+          usadas.add(q.id);
+        }
+      });
+    });
+    banco.forEach((q) => {
+      if (escolhidas.length < 7 && !usadas.has(q.id)) {
+        escolhidas.push(q);
+        usadas.add(q.id);
+      }
+    });
+    banco.forEach((q) => {
+      if (escolhidas.length < 7 && !usadas.has(q.id)) {
+        escolhidas.push(q);
+        usadas.add(q.id);
+      }
+    });
+    const hab = DATA.habilidades.find((h) => h.id === escolhidas[0].habilidade);
+    return { questoes: escolhidas, ensino: hab };
+  }
+
+  function nomeMunicipio(id) {
+    const m = estado.municipios.find((x) => Number(x.id) === Number(id));
+    return m ? m.nome : "município";
+  }
+
+  function texto(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function situacaoLabel(s) {
+    return ({
+      inscricao_aberta: "Inscrição aberta",
+      em_andamento: "Em andamento",
+      confira_edital: "Confira o edital",
+      previsto: "Previsto",
+      encerrado: "Encerrado"
+    })[s] || s;
+  }
+
+  function situacaoDoConcurso(c) {
+    return F.situacaoExibida(c, hojeSP());
+  }
+
+  function escolaridadeLabel(lista) {
+    return (lista || []).map((e) => ESCOLARIDADES[e] || e).join(", ");
+  }
+
+  function tipoLabel(tipo) {
+    return TIPOS[tipo] || tipo || "";
+  }
+
+  function formatoLabel(formato) {
+    if (formato === "certo_errado") return "certo ou errado";
+    if (formato === "multipla") return "múltipla escolha";
+    return "misto";
+  }
+
+  function formatoMaisComum(lista) {
+    const cont = { certo_errado: 0, multipla: 0 };
+    lista.forEach((q) => {
+      if (cont[q.formato] != null) cont[q.formato] += 1;
+    });
+    if (cont.certo_errado > cont.multipla) return "certo_errado";
+    if (cont.multipla > cont.certo_errado) return "multipla";
+    return lista[0] ? lista[0].formato : "multipla";
+  }
+
+  function escolhaTexto(q, escolha, branco) {
+    if (branco || escolha == null) return "em branco";
+    if (q.formato === "certo_errado") return escolha;
+    return q.alternativas[escolha] || "nenhuma";
+  }
+
+  function render() {
+    nav.hidden = !estado.perfil;
+    nav.querySelectorAll("button").forEach((b) => {
+      const telaNav = estado.tela === "concurso" ? "catalogo" : estado.tela;
+      b.classList.toggle("ativo", b.dataset.tela === telaNav);
+    });
+    if (!estado.perfil && estado.tela !== "conta" && estado.tela !== "onboarding") estado.tela = "conta";
+    if (estado.perfil && !estado.perfil.nome && estado.tela !== "conta") estado.tela = "conta";
+    const telas = {
+      conta: telaConta,
+      onboarding: telaOnboarding,
+      inicio: telaInicio,
+      trilha: telaTrilha,
+      catalogo: telaCatalogo,
+      concurso: telaConcurso,
+      filtros: telaFiltros,
+      perfil: telaPerfil,
+      licao: telaLicao,
+      fim: telaFim
+    };
+    (telas[estado.tela] || telaInicio)();
+  }
+
+  function telaConta() {
+    const nomeAtual = (estado.perfil && estado.perfil.nome) || estado.nomeRascunho || "";
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>Como você quer ser chamada?</h1>
+        <p>Informe um nome ou apelido. Não pedimos e-mail nem senha.</p>
+        <p class="aviso">O progresso fica neste navegador. Trocar de aparelho, de navegador ou limpar os dados apaga o estudo.</p>
+        <label class="campo">Nome ou apelido
+          <input id="nome" type="text" maxlength="40" value="${texto(nomeAtual)}" placeholder="Como prefere ser chamada" autocomplete="nickname">
+        </label>
+        <button class="btn principal" id="seguir-conta" ${nomeAtual.trim() ? "" : "disabled"}>Continuar</button>
+      </section>`;
+    const campo = document.getElementById("nome");
+    const botao = document.getElementById("seguir-conta");
+    campo.oninput = () => {
+      estado.nomeRascunho = campo.value;
+      botao.disabled = !campo.value.trim();
+    };
+    botao.onclick = () => {
+      const nome = campo.value.trim();
+      if (!nome) return;
+      estado.nomeRascunho = nome;
+      if (estado.perfil) {
+        estado.perfil.nome = nome;
+        salvar();
+        estado.tela = "inicio";
+      } else {
+        estado.tela = "onboarding";
+      }
+      render();
+    };
+    campo.focus();
+  }
+
+  function telaOnboarding() {
+    const r = estado.rascunho;
+    const passo = r.passo || 1;
+    if (passo === 1) {
+      app.innerHTML = `
+        <section class="cartao">
+          <h1>Onde você vai prestar concurso?</h1>
+          <p>A primeira versão cobre São Paulo. A lista de municípios vem do IBGE.</p>
+          <label class="campo">UF
+            <select id="uf">
+              <option value="SP">São Paulo</option>
+            </select>
+          </label>
+          <label class="campo">Buscar município
+            <input id="busca" type="search" value="${texto(estado.buscaMun)}" placeholder="Digite o nome da cidade">
+          </label>
+          <div class="lista-mun" id="lista"></div>
+          <p class="muted" id="mun-escolhido">${r.municipioId ? "Escolhido: " + texto(nomeMunicipio(r.municipioId)) : "Nenhum município escolhido."}</p>
+          <button class="btn principal" id="seguir" ${r.municipioId ? "" : "disabled"}>Continuar</button>
+        </section>`;
+      const lista = document.getElementById("lista");
+      const termo = estado.buscaMun.trim().toLowerCase();
+      estado.municipios
+        .filter((m) => !termo || m.nome.toLowerCase().includes(termo))
+        .slice(0, 80)
+        .forEach((m) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.textContent = m.nome;
+          if (Number(r.municipioId) === Number(m.id)) b.classList.add("escolhido");
+          b.onclick = () => { r.municipioId = m.id; render(); };
+          lista.appendChild(b);
+        });
+      document.getElementById("busca").oninput = (e) => {
+        estado.buscaMun = e.target.value;
+        const termo = estado.buscaMun.trim().toLowerCase();
+        lista.innerHTML = "";
+        estado.municipios
+          .filter((m) => !termo || m.nome.toLowerCase().includes(termo))
+          .slice(0, 80)
+          .forEach((m) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.textContent = m.nome;
+            if (Number(r.municipioId) === Number(m.id)) b.classList.add("escolhido");
+            b.onclick = () => { r.municipioId = m.id; render(); };
+            lista.appendChild(b);
+          });
+      };
+      document.getElementById("seguir").onclick = () => { r.passo = 2; render(); };
+      return;
+    }
+    if (passo === 2) {
+      app.innerHTML = `
+        <section class="cartao">
+          <h1>Capital, interior ou os dois?</h1>
+          <p>Você estuda a partir de <strong>${texto(nomeMunicipio(r.municipioId))}</strong>.</p>
+          <div class="linha" id="recorte"></div>
+          <label class="campo"><span><input type="checkbox" id="nacionais" ${r.verNacionais ? "checked" : ""}> Ver também concursos nacionais</span></label>
+          <label class="campo"><span><input type="checkbox" id="outras" ${r.verOutrasCidades ? "checked" : ""}> Ver concursos de outras cidades de São Paulo</span></label>
+          <p class="muted">Sem essa marca, concurso municipal de outra cidade fica de fora.</p>
+          <div class="linha">
+            <button class="btn" id="voltar">Voltar</button>
+            <button class="btn principal" id="seguir">Continuar</button>
+          </div>
+        </section>`;
+      const box = document.getElementById("recorte");
+      [["capital", "Capital"], ["interior", "Interior"], ["ambos", "Os dois"]].forEach(([id, nome]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip" + (r.recorte === id ? " marcado" : "");
+        b.textContent = nome;
+        b.onclick = () => { r.recorte = id; render(); };
+        box.appendChild(b);
+      });
+      document.getElementById("nacionais").onchange = (e) => { r.verNacionais = e.target.checked; };
+      document.getElementById("outras").onchange = (e) => { r.verOutrasCidades = e.target.checked; };
+      document.getElementById("voltar").onclick = () => { r.passo = 1; render(); };
+      document.getElementById("seguir").onclick = () => { r.passo = 3; render(); };
+      return;
+    }
+    if (passo === 3) {
+      app.innerHTML = `
+        <section class="cartao">
+          <h1>Escolaridade</h1>
+          <p>Pode marcar mais de uma.</p>
+          <div class="linha" id="esc"></div>
+          <h2>Tipo de concurso</h2>
+          <p class="muted">Se pular, a trilha administrativa aparece junto com prefeitura, câmara e autarquia do recorte.</p>
+          <div class="linha" id="fam"></div>
+          <div class="linha">
+            <button class="btn" id="voltar">Voltar</button>
+            <button class="btn principal" id="seguir">Continuar</button>
+          </div>
+        </section>`;
+      [["fundamental", "Fundamental"], ["medio", "Médio"], ["tecnico", "Técnico"], ["superior", "Superior"]].forEach(([id, nome]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip" + (r.escolaridade.includes(id) ? " marcado" : "");
+        b.textContent = nome;
+        b.onclick = () => {
+          r.escolaridade = r.escolaridade.includes(id) ? r.escolaridade.filter((x) => x !== id) : r.escolaridade.concat(id);
+          if (!r.escolaridade.length) r.escolaridade = [id];
+          render();
+        };
+        document.getElementById("esc").appendChild(b);
+      });
+      FAMILIAS.forEach(([id, nome]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip" + (r.familia.includes(id) ? " marcado" : "");
+        b.textContent = nome;
+        b.onclick = () => {
+          r.familia = r.familia.includes(id) ? r.familia.filter((x) => x !== id) : r.familia.concat(id);
+          render();
+        };
+        document.getElementById("fam").appendChild(b);
+      });
+      document.getElementById("voltar").onclick = () => { r.passo = 2; render(); };
+      document.getElementById("seguir").onclick = () => { r.passo = 4; render(); };
+      return;
+    }
+    const recorteNome = { capital: "capital", interior: "interior", ambos: "capital e interior" }[r.recorte];
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>Seu recorte</h1>
+        <p>${texto(estado.nomeRascunho)}, você vai ver concursos de <strong>${texto(nomeMunicipio(r.municipioId))}</strong>, do estado de São Paulo${r.verNacionais ? " e os nacionais" : ""}.</p>
+        <p>Capital/interior: ${texto(recorteNome)}.</p>
+        <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}.</p>
+        <p class="aviso">${texto(DATA.avisoCatalogo)}</p>
+        <p class="muted">O progresso fica neste navegador.</p>
+        <div class="linha">
+          <button class="btn" id="voltar">Voltar</button>
+          <button class="btn principal" id="confirmar">Confirmar e ir para a lição</button>
+        </div>
+      </section>`;
+    document.getElementById("voltar").onclick = () => { r.passo = 3; render(); };
+    document.getElementById("confirmar").onclick = () => {
+      const anterior = estado.perfil && estado.perfil.progresso ? estado.perfil.progresso : progressoVazio();
+      estado.perfil = {
+        nome: estado.nomeRascunho.trim(),
+        regiao: {
+          uf: "SP",
+          municipioId: r.municipioId,
+          recorte: r.recorte,
+          verNacionais: r.verNacionais,
+          verOutrasCidades: r.verOutrasCidades,
+          escolaridade: r.escolaridade.slice()
+        },
+        filtros: {
+          esfera: [],
+          familia: r.familia.slice(),
+          orgao: "",
+          cargo: "",
+          banca: [],
+          materia: [],
+          tipo: [],
+          modo: "licao"
+        },
+        progresso: estado.progressoGuardado || anterior,
+        primeiraLicao: !(estado.perfil && estado.perfil.progresso && estado.perfil.progresso.licoes)
+      };
+      garantirProgresso(estado.perfil);
+      salvar();
+      iniciarLicao("licao");
+    };
+  }
+
+  function telaInicio() {
+    const p = estado.perfil.progresso;
+    const feita = p.ultimaLicao === hojeSP();
+    const n = concursosFiltrados().length;
+    app.innerHTML = `
+      <section class="cartao">
+        <p class="pill">Ofensiva: ${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</p>
+        <h1>Lição do dia</h1>
+        <p>${texto(estado.perfil.nome)}, meta curta: uma lição de 8 a 12 minutos. ${feita ? "A lição de hoje já foi feita. Você pode treinar de novo." : "Concluir a lição mantém a ofensiva."}</p>
+        <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
+        <p class="muted">O progresso fica neste navegador.</p>
+        <div class="linha">
+          <button class="btn principal" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
+          <button class="btn" id="revisao">Revisar</button>
+          <button class="btn" id="simulado">Simulado curto</button>
+        </div>
+      </section>
+      <section class="cartao">
+        <h2>Como a questão é ensinada</h2>
+        <p>Ler o comando, olhar o estilo da banca, responder, eliminar alternativas, conferir o gabarito e ler a explicação. Se errar, a mesma habilidade volta ainda nesta lição.</p>
+      </section>`;
+    document.getElementById("comecar").onclick = () => iniciarLicao("licao");
+    document.getElementById("revisao").onclick = () => iniciarLicao("revisao");
+    document.getElementById("simulado").onclick = () => iniciarLicao("simulado");
+  }
+
+  function telaTrilha() {
+    const prog = estado.perfil.progresso.habilidades;
+    app.innerHTML = `<section class="cartao"><h1>Trilha por matéria</h1><p class="muted">A habilidade fica avançada com pelo menos 3 acertos e depois de passar pelo loop de ensino, inclusive quando você erra e lê a explicação.</p></section>`;
+    DATA.materias.forEach((m) => {
+      const card = document.createElement("section");
+      card.className = "cartao";
+      card.innerHTML = `<h2>${texto(m.nome)}</h2>`;
+      DATA.habilidades.filter((h) => h.materia === m.id).forEach((h) => {
+        const p = prog[h.id] || { acertos: 0, vistas: 0, loop: false };
+        const avancada = habilidadeAvancada(p);
+        const row = document.createElement("div");
+        row.className = "materia";
+        row.innerHTML = `<div><strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${texto(h.ensino)}</div><div class="muted">${avancada ? "Passou pelo loop e acertou o bastante." : (p.loop ? "Já passou pelo loop. Faltam acertos para avançar." : "Ainda não passou pelo loop desta habilidade.")}</div></div><div>${p.acertos}/${p.vistas || 0}</div>`;
+        const btn = document.createElement("button");
+        btn.className = "btn";
+        btn.textContent = "Treinar";
+        btn.onclick = () => iniciarLicao("assunto", h.id);
+        row.appendChild(btn);
+        card.appendChild(row);
+      });
+      app.appendChild(card);
+    });
+  }
+
+  function diagnosticoVazio() {
+    const f = filtrosAtuais();
+    const testes = [
+      ["família", () => { f.familia = []; }],
+      ["esfera", () => { f.esfera = []; }],
+      ["banca", () => { f.banca = []; }],
+      ["órgão", () => { f.orgao = ""; }],
+      ["cargo", () => { f.cargo = ""; }],
+      ["escolaridade", () => { f.escolaridade = []; }],
+      ["tipo", () => { f.tipo = []; }]
+    ];
+    for (const [nome, soltar] of testes) {
+      const copia = Object.assign({}, f);
+      soltar();
+      const n = DATA.concursos.filter((c) => F.passaFiltros(c, Object.assign({}, estado.perfil.regiao, { escolaridade: f.escolaridade }), f)).length;
+      Object.assign(f, copia);
+      if (n > 0) return nome;
+    }
+    if (!estado.perfil.regiao.verOutrasCidades) return "região (outras cidades)";
+    return "combinação atual";
+  }
+
+  function htmlAvisoEstadual(c) {
+    const aviso = F.avisoRecorteEstadual(c, estado.perfil.regiao.recorte);
+    return aviso ? `<p class="aviso">${texto(aviso)}</p>` : "";
+  }
+
+  function telaCatalogo() {
+    const lista = concursosFiltrados();
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>Concursos do recorte</h1>
+        <p>${texto(DATA.avisoCatalogo)}</p>
+        <p class="muted">Conferido em 28/12/2026. A fonte do cartão é o site da banca. Isto não é a lista de todos os concursos da cidade.</p>
+      </section>`;
+    if (!lista.length) {
+      const motivo = diagnosticoVazio();
+      const vazio = document.createElement("section");
+      vazio.className = "cartao";
+      vazio.innerHTML = `<p>Nenhum concurso passou nos filtros. O filtro que mais provavelmente esvaziou a lista: <strong>${texto(motivo)}</strong>.</p>
+        <button class="btn" id="soltar">Soltar o último filtro de família, banca ou tipo</button>`;
+      app.appendChild(vazio);
+      document.getElementById("soltar").onclick = () => {
+        if (estado.perfil.filtros.banca.length) estado.perfil.filtros.banca = [];
+        else if (estado.perfil.filtros.familia.length) estado.perfil.filtros.familia = [];
+        else if ((estado.perfil.filtros.tipo || []).length) estado.perfil.filtros.tipo = [];
+        else estado.perfil.regiao.verOutrasCidades = true;
+        salvar();
+        render();
+      };
+      return;
+    }
+    lista.forEach((c) => {
+      const card = document.createElement("article");
+      card.className = "cartao";
+      const cargos = (c.cargos || []).map((x) => x.nome).join(", ");
+      card.innerHTML = `
+        <p class="pill">${texto(situacaoLabel(situacaoDoConcurso(c)))}</p>
+        <h2>${texto(c.orgao)}</h2>
+        <p>${texto(cargos)} · ${texto(c.banca)} · ${texto(c.esfera)} · ${texto(c.familia)}</p>
+        <p>Escolaridade: ${texto(escolaridadeLabel(c.escolaridades))} · Tipo: ${texto(tipoLabel(c.tipo))}</p>
+        <p>${texto(c.prazo || "")}</p>
+        ${c.lotacao ? `<p class="muted">${texto(c.lotacao)}</p>` : ""}
+        ${htmlAvisoEstadual(c)}
+        ${c.aviso ? `<p class="aviso">${texto(c.aviso)}</p>` : ""}
+        <p class="muted">Conferido em ${texto(c.conferidoEm)}. <a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Abrir site da banca</a></p>
+        <button class="btn principal abrir-concurso" type="button">Abrir concurso</button>`;
+      card.querySelector(".abrir-concurso").onclick = () => {
+        estado.concursoId = c.id;
+        estado.tela = "concurso";
+        render();
+      };
+      app.appendChild(card);
+    });
+  }
+
+  function telaConcurso() {
+    const c = DATA.concursos.find((item) => item.id === estado.concursoId);
+    if (!c) {
+      estado.tela = "catalogo";
+      telaCatalogo();
+      return;
+    }
+    const cargos = (c.cargos || []).map((x) => `${x.nome}${x.escolaridade ? " (" + (ESCOLARIDADES[x.escolaridade] || x.escolaridade) + ")" : ""}`).join(", ");
+    const materias = DATA.materias.map((m) => m.nome).join(", ");
+    app.innerHTML = `
+      <section class="cartao">
+        <p class="pill">${texto(situacaoLabel(situacaoDoConcurso(c)))}</p>
+        <h1>${texto(c.orgao)}</h1>
+        <p><strong>Cargos:</strong> ${texto(cargos)}</p>
+        <p><strong>Banca:</strong> ${texto(c.banca)}</p>
+        <p><strong>Situação:</strong> ${texto(situacaoLabel(situacaoDoConcurso(c)))}</p>
+        <p><strong>Escolaridade:</strong> ${texto(escolaridadeLabel(c.escolaridades))}</p>
+        <p><strong>Tipo:</strong> ${texto(tipoLabel(c.tipo))}</p>
+        ${c.prazo ? `<p>${texto(c.prazo)}</p>` : ""}
+        ${c.lotacao ? `<p class="muted">${texto(c.lotacao)}</p>` : ""}
+        ${htmlAvisoEstadual(c)}
+        ${c.aviso ? `<p class="aviso">${texto(c.aviso)}</p>` : ""}
+        <p><a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Abrir site da banca</a></p>
+        <h2>Matérias da trilha</h2>
+        <p>${texto(materias)}</p>
+        <p>A primeira versão não promete o edital inteiro.</p>
+        <button class="btn" id="voltar-catalogo">Voltar aos concursos</button>
+      </section>`;
+    document.getElementById("voltar-catalogo").onclick = () => {
+      estado.concursoId = null;
+      estado.tela = "catalogo";
+      render();
+    };
+  }
+
+  function telaFiltros() {
+    const f = estado.perfil.filtros;
+    const bancasCatalogo = Array.from(new Set(DATA.concursos.map((c) => c.banca)));
+    const bancasExtras = (f.banca || []).filter((b) => !bancasCatalogo.includes(b));
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>Filtros</h1>
+        <p>Os filtros se somam por E. Dentro do mesmo filtro, várias marcas somam por OU. A região continua valendo.</p>
+        <label class="campo">Órgão <input id="orgao" type="text" value="${texto(f.orgao)}"></label>
+        <label class="campo">Cargo <input id="cargo" type="text" value="${texto(f.cargo)}"></label>
+        <h2>Esfera</h2><div class="linha" id="esfera"></div>
+        <h2>Família</h2><div class="linha" id="familia"></div>
+        <h2>Tipo</h2><div class="linha" id="tipo"></div>
+        <h2>Banca</h2>
+        <label class="campo">Nome da banca, se não estiver na lista
+          <input id="banca-aberta" type="text" value="${texto(estado.bancaAberta)}" placeholder="Digite o nome da banca do edital">
+        </label>
+        <div class="linha">
+          <button class="btn" type="button" id="incluir-banca">Incluir banca</button>
+        </div>
+        <div class="linha" id="banca"></div>
+        <h2>Matéria</h2><div class="linha" id="materia"></div>
+        <h2>Modo de estudo</h2><div class="linha" id="modo"></div>
+        <p class="muted">O modo não esconde concurso. Ele escolhe de onde saem as questões.</p>
+        <button class="btn principal" id="salvar">Salvar filtros</button>
+      </section>`;
+    function guardarCampos() {
+      estado.perfil.filtros.orgao = document.getElementById("orgao").value;
+      estado.perfil.filtros.cargo = document.getElementById("cargo").value;
+      estado.bancaAberta = document.getElementById("banca-aberta").value;
+    }
+    function chips(alvo, opcoes, atuais, multi) {
+      const box = document.getElementById(alvo);
+      opcoes.forEach(([id, nome]) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        const marcado = multi ? atuais.includes(id) : atuais === id;
+        b.className = "chip" + (marcado ? " marcado" : "");
+        b.textContent = nome;
+        b.onclick = () => {
+          guardarCampos();
+          if (multi) {
+            estado.perfil.filtros[alvo] = atuais.includes(id) ? atuais.filter((x) => x !== id) : atuais.concat(id);
+          } else {
+            estado.perfil.filtros.modo = id;
+          }
+          render();
+        };
+        box.appendChild(b);
+      });
+    }
+    chips("esfera", [["federal", "Federal"], ["estadual", "Estadual"], ["municipal", "Municipal"]], f.esfera || [], true);
+    chips("familia", FAMILIAS, f.familia || [], true);
+    chips("tipo", [["concurso", "Concurso"], ["processo_seletivo", "Processo seletivo"]], f.tipo || [], true);
+    chips("banca", bancasCatalogo.concat(bancasExtras).map((b) => [b, b]), f.banca || [], true);
+    chips("materia", DATA.materias.map((m) => [m.id, m.nome]), f.materia || [], true);
+    chips("modo", [["licao", "Lição do dia"], ["revisao", "Revisão"], ["simulado", "Simulado"], ["assunto", "Por assunto"]], f.modo || "licao", false);
+    document.getElementById("incluir-banca").onclick = () => {
+      guardarCampos();
+      const nome = estado.bancaAberta.trim();
+      if (nome && !(estado.perfil.filtros.banca || []).includes(nome)) {
+        estado.perfil.filtros.banca = (estado.perfil.filtros.banca || []).concat(nome);
+      }
+      estado.bancaAberta = "";
+      render();
+    };
+    document.getElementById("salvar").onclick = () => {
+      guardarCampos();
+      const nome = estado.bancaAberta.trim();
+      if (nome && !(estado.perfil.filtros.banca || []).includes(nome)) {
+        estado.perfil.filtros.banca = (estado.perfil.filtros.banca || []).concat(nome);
+      }
+      estado.bancaAberta = "";
+      salvar();
+      const modo = estado.perfil.filtros.modo;
+      if (modo === "revisao" || modo === "simulado" || modo === "licao") iniciarLicao(modo);
+      else { estado.tela = "trilha"; render(); }
+    };
+  }
+
+  function telaPerfil() {
+    const r = estado.perfil.regiao;
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>Perfil</h1>
+        <p>${texto(estado.perfil.nome)}</p>
+        <p>${texto(nomeMunicipio(r.municipioId))} · São Paulo · ${texto(r.recorte)}</p>
+        <p>Nacionais: ${r.verNacionais ? "sim" : "não"}. Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}.</p>
+        <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}</p>
+        <p>Ofensiva: ${estado.perfil.progresso.ofensiva}. Lições concluídas: ${estado.perfil.progresso.licoes}.</p>
+        <p class="aviso">O progresso fica neste navegador. Não há e-mail nem senha. Trocar de região refaz o catálogo e não apaga as matérias.</p>
+        <label class="campo">Nome ou apelido
+          <input id="nome-perfil" type="text" maxlength="40" value="${texto(estado.perfil.nome)}">
+        </label>
+        <div class="linha">
+          <button class="btn" id="salvar-nome">Salvar nome</button>
+          <button class="btn principal" id="trocar">Trocar região</button>
+        </div>
+      </section>`;
+    document.getElementById("salvar-nome").onclick = () => {
+      const nome = document.getElementById("nome-perfil").value.trim();
+      if (!nome) return;
+      estado.perfil.nome = nome;
+      estado.nomeRascunho = nome;
+      salvar();
+      render();
+    };
+    document.getElementById("trocar").onclick = () => {
+      estado.rascunho = Object.assign(rascunhoPadrao(), estado.perfil.regiao, { familia: estado.perfil.filtros.familia || [], passo: 1 });
+      estado.progressoGuardado = estado.perfil.progresso;
+      estado.nomeRascunho = estado.perfil.nome;
+      estado.perfil = null;
+      estado.tela = "onboarding";
+      render();
+    };
+  }
+
+  function questoesDaRevisao() {
+    const banco = questoesDoRecorte();
+    const ids = new Set(estado.perfil.progresso.erros || []);
+    const escolhidas = [];
+    const usadas = new Set();
+    banco.forEach((q) => {
+      if (ids.has(q.id) && !usadas.has(q.id)) {
+        escolhidas.push(q);
+        usadas.add(q.id);
+      }
+    });
+    banco.forEach((q) => {
+      if (habilidadeEhFraca(q.habilidade) && !usadas.has(q.id)) {
+        escolhidas.push(q);
+        usadas.add(q.id);
+      }
+    });
+    return escolhidas.slice(0, 8);
+  }
+
+  function iniciarLicao(modo, habilidadeId) {
+    let questoes = [];
+    let ensino = null;
+    let formatoSimulado = null;
+    let avisoFormato = "";
+    if (modo === "revisao") {
+      questoes = questoesDaRevisao();
+      if (!questoes.length) {
+        estado.tela = "inicio";
+        render();
+        app.insertAdjacentHTML("afterbegin", `<section class="cartao"><p>Não há questão errada nem habilidade fraca neste recorte. Faça a lição do dia primeiro.</p></section>`);
+        return;
+      }
+    } else if (modo === "simulado") {
+      const bancas = filtrosAtuais().banca;
+      const recorte = questoesDoRecorte();
+      if (bancas.length) {
+        const estilo = bancas[0];
+        formatoSimulado = estilo === "Cebraspe" ? "certo_errado" : "multipla";
+        avisoFormato = "Simulado no formato de " + formatoLabel(formatoSimulado) + ", pela banca marcada.";
+      } else {
+        formatoSimulado = formatoMaisComum(recorte);
+        avisoFormato = "Nenhuma banca marcada. O simulado usa o formato mais comum deste recorte: " + formatoLabel(formatoSimulado) + ".";
+      }
+      const banco = preferirBanca(recorte).filter((q) => q.formato === formatoSimulado);
+      questoes = banco.slice(0, 10);
+      if (questoes.length < 10) {
+        questoes = preferirBanca(recorte).slice(0, 10);
+        formatoSimulado = "misto";
+        avisoFormato += " Faltaram questões desse formato, então a série ficou mista.";
+      }
+    } else if (modo === "assunto") {
+      questoes = questoesDoRecorte().filter((q) => q.habilidade === habilidadeId).slice(0, 4);
+      ensino = DATA.habilidades.find((h) => h.id === habilidadeId);
+    } else {
+      const montada = montarLicao();
+      if (montada.erro) {
+        estado.tela = "inicio";
+        render();
+        app.insertAdjacentHTML("afterbegin", `<section class="cartao"><p>${texto(montada.erro)}</p><button class="btn" id="trilha-aviso">Abrir a trilha</button></section>`);
+        document.getElementById("trilha-aviso").onclick = () => { estado.tela = "trilha"; render(); };
+        return;
+      }
+      questoes = montada.questoes;
+      ensino = montada.ensino;
+    }
+    estado.sessao = {
+      modo,
+      questoes,
+      indice: 0,
+      fase: modo === "simulado" ? "responder" : "comando",
+      ensino,
+      primeira: !!estado.perfil.primeiraLicao && modo === "licao",
+      comandoLido: false,
+      escolha: null,
+      descartadas: [],
+      resultados: [],
+      retryFeito: {},
+      inicio: Date.now(),
+      formatoSimulado,
+      avisoFormato,
+      branco: false
+    };
+    estado.tela = "licao";
+    render();
+  }
+
+  function questaoAtual() {
+    return estado.sessao.questoes[estado.sessao.indice];
+  }
+
+  function alternativasDe(q) {
+    if (q.formato === "certo_errado") return ["Certo", "Errado"];
+    return q.alternativas;
+  }
+
+  function gabaritoTexto(q) {
+    if (q.formato === "certo_errado") return q.gabarito;
+    return q.alternativas[q.gabarito];
+  }
+
+  function marcarLoop(habilidadeId) {
+    const h = estado.perfil.progresso.habilidades[habilidadeId];
+    if (h) h.loop = true;
+  }
+
+  function telaLicao() {
+    const s = estado.sessao;
+    const q = questaoAtual();
+    if (!q) { finalizar(); return; }
+    const total = s.questoes.length;
+    const pct = Math.round((s.indice / total) * 100);
+    const estilo = DATA.estilosBanca[q.bancaEstilo] || ("Estilo " + q.bancaEstilo);
+    let corpo = "";
+
+    if (s.modo !== "simulado" && s.indice === 0 && s.fase === "comando" && s.ensino) {
+      corpo += `<section class="cartao"><p class="pill">Habilidade</p><h1>${texto(s.ensino.nome)}</h1><p>${texto(s.ensino.ensino)}</p></section>`;
+    }
+    if (s.primeira && s.indice === 0 && s.fase === "comando") {
+      corpo += `<section class="cartao"><p>Nesta primeira lição, toque no comando antes de responder. O caminho é: comando, estilo, resposta, eliminação, gabarito e explicação.</p></section>`;
+    }
+
+    corpo += `<section class="cartao">
+      <div class="progresso"><span style="width:${pct}%"></span></div>
+      <p class="muted">${s.modo === "simulado" ? "Simulado" : "Questão"} ${s.indice + 1} de ${total}${s.modo === "simulado" ? " · " + tempoDecorrido(s.inicio) : ""}</p>`;
+
+    if (s.modo === "simulado") {
+      corpo += `<p class="aviso">${texto(s.avisoFormato || "")} ${s.formatoSimulado === "certo_errado" || q.formato === "certo_errado" ? "No certo ou errado, erro anula acerto e branco vale zero." : "Simulado curto. Não é uma prova oficial inteira."}</p>`;
+      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
+      corpo += `<p>${texto(q.enunciado)}</p>`;
+      corpo += `<div id="alts"></div>`;
+      corpo += `<div class="linha"><button class="btn" id="branco">Deixar em branco</button><button class="btn principal" id="proxima-sim">Confirmar</button></div>`;
+    } else if (s.fase === "comando") {
+      corpo += `<div class="comando" id="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
+      corpo += `<p>${texto(q.enunciado)}</p>`;
+      corpo += `<button class="btn principal" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button>`;
+    } else if (s.fase === "estilo") {
+      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
+      corpo += `<p class="estilo">${texto(estilo)}</p>`;
+      corpo += `<p>${texto(q.enunciado)}</p>`;
+      corpo += `<button class="btn principal" id="ir-responder">Responder</button>`;
+    } else if (s.fase === "responder" || s.fase === "eliminar") {
+      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
+      corpo += `<p class="estilo">${texto(estilo)}</p>`;
+      if (q.formato === "certo_errado") corpo += `<p class="aviso">No treino de certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
+      corpo += `<p>${texto(q.enunciado)}</p><div id="alts"></div>`;
+      if (q.formato === "multipla") corpo += `<p class="muted">Toque de novo numa alternativa para descartá-la. Isso é opcional e não muda a nota.</p>`;
+      corpo += `<button class="btn principal" id="conferir">Conferir</button>`;
+    } else if (s.fase === "explicar") {
+      const ultimo = s.resultados[s.resultados.length - 1];
+      marcarLoop(q.habilidade);
+      salvar();
+      if (ultimo.acertou) {
+        corpo += `<p class="ok">Você acertou.</p>`;
+        corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
+      } else {
+        corpo += `<p class="ruim">Você errou. Você marcou: ${texto(escolhaTexto(q, ultimo.escolha, ultimo.branco))}.</p>`;
+        corpo += `<p>${texto(q.explicacao.texto)}</p>`;
+        corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
+      }
+      corpo += `<div id="alts"></div>`;
+      if (ultimo.acertou) corpo += `<p>${texto(q.explicacao.texto)}</p>`;
+      if (q.lei) corpo += `<p class="muted">${texto(q.lei)}</p>`;
+      corpo += `<button class="btn principal" id="seguir">Seguir</button>`;
+    }
+    corpo += `</section>`;
+    app.innerHTML = corpo;
+
+    const alts = document.getElementById("alts");
+    if (alts) {
+      alternativasDe(q).forEach((alt, i) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "alternativa";
+        b.textContent = alt;
+        const valor = q.formato === "certo_errado" ? alt : i;
+        if (s.escolha === valor) b.classList.add("escolhida");
+        if (s.descartadas.includes(i)) b.classList.add("descartada");
+        if (s.fase === "explicar") {
+          const certo = q.formato === "certo_errado" ? alt === q.gabarito : i === q.gabarito;
+          if (certo) b.classList.add("certa");
+          else if (s.escolha === valor) b.classList.add("errada");
+        } else {
+          b.onclick = () => {
+            if (s.fase === "eliminar" || s.fase === "responder") {
+              if (s.escolha === valor && q.formato === "multipla") {
+                if (!s.descartadas.includes(i)) s.descartadas.push(i);
+                s.escolha = null;
+              } else {
+                s.escolha = valor;
+                s.descartadas = s.descartadas.filter((x) => x !== i);
+              }
+              render();
+            } else if (s.modo === "simulado") {
+              s.escolha = valor;
+              s.branco = false;
+              render();
+            }
+          };
+        }
+        alts.appendChild(b);
+      });
+    }
+
+    const li = document.getElementById("li-comando");
+    if (li) li.onclick = () => { s.comandoLido = true; s.fase = "estilo"; render(); };
+    const ir = document.getElementById("ir-responder");
+    if (ir) ir.onclick = () => { s.fase = "responder"; render(); };
+    const conferir = document.getElementById("conferir");
+    if (conferir) conferir.onclick = () => registrarResposta(false);
+    const seguir = document.getElementById("seguir");
+    if (seguir) seguir.onclick = avancar;
+    const branco = document.getElementById("branco");
+    if (branco) branco.onclick = () => { s.escolha = null; s.branco = true; registrarResposta(true); s.fase = "explicar"; render(); };
+    const prox = document.getElementById("proxima-sim");
+    if (prox) prox.onclick = () => {
+      if (s.escolha == null && !s.branco) return;
+      registrarResposta(s.branco);
+      if (s.indice >= s.questoes.length - 1) {
+        s.indice = 0;
+        s.fase = "explicar";
+        s.escolha = s.resultados[0] ? s.resultados[0].escolha : null;
+        estado.tela = "licao";
+        mostrarRevisaoSimulado();
+      } else {
+        s.indice += 1;
+        s.escolha = null;
+        s.branco = false;
+        s.descartadas = [];
+        render();
+      }
+    };
+  }
+
+  function mostrarRevisaoSimulado() {
+    const s = estado.sessao;
+    s.fase = "explicar";
+    s.escolha = s.resultados[s.indice] ? s.resultados[s.indice].escolha : null;
+    render();
+  }
+
+  function tempoDecorrido(inicio) {
+    const seg = Math.floor((Date.now() - inicio) / 1000);
+    const m = String(Math.floor(seg / 60)).padStart(2, "0");
+    const s = String(seg % 60).padStart(2, "0");
+    return m + ":" + s;
+  }
+
+  function registrarResposta(emBranco) {
+    const s = estado.sessao;
+    const q = questaoAtual();
+    if (s.modo !== "simulado" && s.escolha == null) return;
+    const acertou = !emBranco && (q.formato === "certo_errado" ? s.escolha === q.gabarito : s.escolha === q.gabarito);
+    s.resultados.push({ id: q.id, acertou, escolha: s.escolha, branco: !!emBranco, habilidade: q.habilidade });
+    const h = estado.perfil.progresso.habilidades[q.habilidade];
+    h.vistas += 1;
+    if (acertou) h.acertos += 1;
+    else {
+      h.erros += 1;
+      if (!estado.perfil.progresso.erros.includes(q.id)) estado.perfil.progresso.erros.push(q.id);
+    }
+    if (acertou) estado.perfil.progresso.erros = estado.perfil.progresso.erros.filter((id) => id !== q.id);
+    salvar();
+    if (s.modo !== "simulado") {
+      s.fase = "explicar";
+      render();
+    }
+  }
+
+  function avancar() {
+    const s = estado.sessao;
+    const ultimo = s.resultados[s.resultados.length - 1];
+    if (s.modo !== "simulado" && ultimo && !ultimo.acertou && !s.retryFeito[ultimo.habilidade]) {
+      const outra = questoesDoRecorte().find((q) => q.habilidade === ultimo.habilidade && q.id !== ultimo.id && !s.questoes.some((x) => x.id === q.id));
+      if (outra) {
+        s.retryFeito[ultimo.habilidade] = true;
+        s.questoes.splice(s.indice + 1, 0, outra);
+      }
+    }
+    if (s.indice >= s.questoes.length - 1) {
+      finalizar();
+      return;
+    }
+    s.indice += 1;
+    s.fase = s.modo === "simulado" ? "explicar" : "comando";
+    s.escolha = s.modo === "simulado" && s.resultados[s.indice] ? s.resultados[s.indice].escolha : null;
+    s.descartadas = [];
+    s.branco = false;
+    render();
+  }
+
+  function finalizar() {
+    const s = estado.sessao;
+    const p = estado.perfil.progresso;
+    if (s.modo === "licao") {
+      const hoje = hojeSP();
+      if (p.ultimaLicao !== hoje) {
+        p.ofensiva = p.ultimaLicao === ontemSP() ? p.ofensiva + 1 : 1;
+        p.ultimaLicao = hoje;
+        p.licoes += 1;
+      }
+      estado.perfil.primeiraLicao = false;
+      salvar();
+    }
+    estado.tela = "fim";
+    render();
+  }
+
+  function telaFim() {
+    const s = estado.sessao;
+    const acertos = s.resultados.filter((r) => r.acertou).length;
+    const erros = s.resultados.filter((r) => !r.acertou);
+    let nota = acertos + " de " + s.resultados.length;
+    if (s.modo === "simulado" && (s.formatoSimulado === "certo_errado" || s.questoes.every((q) => q.formato === "certo_errado"))) {
+      const pontos = s.resultados.reduce((acc, r) => acc + (r.branco ? 0 : r.acertou ? 1 : -1), 0);
+      nota = pontos + " pontos (acerto +1, erro −1, branco 0)";
+    }
+    const pior = erros[0] ? DATA.questoes.find((q) => q.id === erros[0].id) : null;
+    const formatoFim = s.modo === "simulado" && s.avisoFormato ? `<p>${texto(s.avisoFormato)}</p>` : "";
+    app.innerHTML = `
+      <section class="cartao">
+        <h1>${s.modo === "simulado" ? "Fim do simulado" : "Lição concluída"}</h1>
+        ${formatoFim}
+        <p>${texto(nota)}</p>
+        <p>${pior ? "O erro mais importante: " + texto(pior.explicacao.texto) : "Nenhum erro nesta série."}</p>
+        <p class="muted">${erros.length ? "A revisão dos próximos dias traz as questões erradas e as habilidades fracas." : "A revisão usa erros e habilidades com taxa de acerto abaixo de 70%."}</p>
+        <button class="btn principal" id="voltar-inicio">Voltar ao início</button>
+      </section>`;
+    document.getElementById("voltar-inicio").onclick = () => { estado.sessao = null; estado.tela = "inicio"; render(); };
+  }
+
+  nav.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    estado.tela = btn.dataset.tela;
+    estado.sessao = null;
+    estado.concursoId = null;
+    render();
+  });
+
+  fetch("js/municipios.json")
+    .then((r) => r.json())
+    .then((lista) => {
+      estado.municipios = lista;
+      const salvo = carregar();
+      if (salvo && salvo.regiao && salvo.regiao.municipioId) {
+        estado.perfil = salvo;
+        garantirProgresso(estado.perfil);
+        estado.nomeRascunho = salvo.nome || "";
+        estado.tela = salvo.nome ? "inicio" : "conta";
+      } else {
+        estado.tela = "conta";
+      }
+      render();
+    })
+    .catch(() => {
+      app.innerHTML = `<section class="cartao"><p>Não foi possível carregar a lista de municípios.</p></section>`;
+    });
+})();
