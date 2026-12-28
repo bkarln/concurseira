@@ -18,6 +18,8 @@
   --sombra: 0 2px 0 rgba(0, 0, 0, 0.08);
   --raio: 16px;
   --nav-h: 72px;
+  --coluna: 600px;
+  --lado: 248px;
   font-family: "Nunito", "Trebuchet MS", "Segoe UI", sans-serif;
 }
 
@@ -157,6 +159,10 @@ a { color: var(--azul); font-weight: 800; }
   padding: 16px 22px;
   font-size: 1.15rem;
   border-radius: 18px;
+}
+.cartao-jogo > .btn.gigante,
+.abrir-concurso.gigante {
+  max-width: none;
 }
 .btn.azul {
   background: var(--azul);
@@ -320,7 +326,17 @@ input:focus, select:focus {
   background: var(--verde-claro);
   color: var(--verde-escuro);
 }
-.abrir-concurso { margin-top: 8px; }
+.abrir-concurso { margin-top: 12px; }
+.cartao-jogo { padding: 22px; }
+.meta-linha { color: var(--suave); }
+.bloco-filtro {
+  margin: 16px 0;
+  padding: 14px;
+  border: 2px solid var(--linha);
+  border-radius: 16px;
+  background: #fafafa;
+}
+.bloco-filtro h2 { margin-bottom: 10px; }
 
 .inicio-jogo { text-align: center; }
 .inicio-jogo .aviso, .inicio-jogo .muted, .inicio-jogo p { text-align: left; }
@@ -349,14 +365,18 @@ input:focus, select:focus {
 .linha .btn.gigante { width: auto; max-width: none; }
 .acoes-sec { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 
-.unidade { margin-bottom: 28px; }
+.unidade {
+  width: 100%;
+  margin-bottom: 28px;
+}
 .unidade-topo {
   background: var(--verde);
   color: #fff;
   border-radius: 18px;
   padding: 14px 16px;
-  margin-bottom: 18px;
+  margin-bottom: 8px;
   box-shadow: 0 4px 0 var(--verde-escuro);
+  text-align: center;
 }
 .unidade-topo h2 { margin: 0; color: #fff; }
 .unidade-kicker {
@@ -369,21 +389,37 @@ input:focus, select:focus {
 .caminho {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  align-items: center;
+  gap: 8px;
   position: relative;
+  padding: 12px 0 8px;
+}
+.caminho::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 10px;
+  margin-left: -5px;
+  background: #e5e5e5;
+  border-radius: 999px;
+  z-index: 0;
 }
 .no {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 12px;
-  width: min(100%, 420px);
+  gap: 10px;
+  width: 100%;
+  position: relative;
+  z-index: 1;
+  text-align: center;
 }
-.no.esquerda { align-self: flex-start; }
-.no.direita { align-self: flex-end; flex-direction: row-reverse; text-align: right; }
 .no-bola {
-  flex: 0 0 72px;
-  width: 72px;
-  height: 72px;
+  flex: 0 0 76px;
+  width: 76px;
+  height: 76px;
   border: 0;
   border-radius: 50%;
   background: var(--verde);
@@ -402,9 +438,16 @@ input:focus, select:focus {
   background: var(--laranja);
   box-shadow: 0 6px 0 var(--laranja-escuro);
 }
-.no-info { flex: 1; }
+.no-info {
+  width: 100%;
+  background: var(--papel);
+  border: 2px solid var(--linha);
+  border-radius: 16px;
+  padding: 12px 14px 14px;
+  text-align: left;
+}
 .no-info strong { display: block; font-size: 1.05rem; }
-.no .btn { padding: 8px 12px; font-size: 0.85rem; }
+.no .btn { padding: 8px 12px; font-size: 0.85rem; margin-top: 8px; }
 
 .feedback {
   border-radius: 16px;
@@ -445,31 +488,29 @@ body.em-licao .cartao > .progresso { display: none; }
     min-height: var(--nav-h);
   }
   .marca-bloco .sub { display: none; }
-  .no, .no.direita {
-    align-self: stretch;
-    width: 100%;
-    flex-direction: row;
-    text-align: left;
-  }
   .hud { width: 100%; justify-content: flex-end; }
 }
 
 @media (min-width: 900px) {
   body.tem-perfil {
     display: grid;
-    grid-template-columns: 230px 1fr;
+    grid-template-columns: var(--lado) minmax(0, 1fr);
     grid-template-rows: auto 1fr;
     padding-bottom: 0;
   }
-  .topo { grid-column: 1 / -1; }
+  .topo {
+    grid-column: 1 / -1;
+    padding: 14px 28px;
+  }
   .nav {
     grid-column: 1;
     grid-row: 2;
     position: sticky;
-    top: 78px;
+    top: 86px;
     align-self: start;
     flex-direction: column;
-    margin: 16px 0 16px 16px;
+    width: calc(var(--lado) - 36px);
+    margin: 24px 0 24px 20px;
     padding: 10px;
     border: 2px solid var(--linha);
     border-radius: 18px;
@@ -486,8 +527,15 @@ body.em-licao .cartao > .progresso { display: none; }
   }
   .app {
     grid-column: 2;
-    max-width: 720px;
-    padding: 24px 28px 48px;
+    width: var(--coluna);
+    max-width: var(--coluna);
+    margin: 0 auto;
+    padding: 28px 0 56px;
+    justify-self: center;
   }
-  body:not(.tem-perfil) .app { max-width: 560px; }
+  body:not(.tem-perfil) .app {
+    width: min(100% - 32px, 560px);
+    max-width: 560px;
+  }
+  .acoes-inicio .btn.gigante { max-width: 360px; }
 }

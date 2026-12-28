@@ -577,7 +577,7 @@
         const avancada = habilidadeAvancada(p);
         const fraca = habilidadeEhFraca(h.id);
         const no = document.createElement("div");
-        no.className = "no " + (i % 2 ? "direita" : "esquerda") + (avancada ? " avancada" : "") + (fraca && !avancada ? " fraca" : "");
+        no.className = "no" + (avancada ? " avancada" : "") + (fraca && !avancada ? " fraca" : "");
         const bola = document.createElement("button");
         bola.type = "button";
         bola.className = "no-bola";
@@ -654,19 +654,19 @@
     }
     lista.forEach((c) => {
       const card = document.createElement("article");
-      card.className = "cartao";
+      card.className = "cartao cartao-jogo";
       const cargos = (c.cargos || []).map((x) => x.nome).join(", ");
       card.innerHTML = `
         <p class="pill">${texto(situacaoLabel(situacaoDoConcurso(c)))}</p>
         <h2>${texto(c.orgao)}</h2>
-        <p>${texto(cargos)} · ${texto(c.banca)} · ${texto(c.esfera)} · ${texto(c.familia)}</p>
+        <p class="meta-linha">${texto(cargos)} · ${texto(c.banca)} · ${texto(c.esfera)} · ${texto(c.familia)}</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(c.escolaridades))} · Tipo: ${texto(tipoLabel(c.tipo))}</p>
         <p>${texto(c.prazo || "")}</p>
         ${c.lotacao ? `<p class="muted">${texto(c.lotacao)}</p>` : ""}
         ${htmlAvisoEstadual(c)}
         ${c.aviso ? `<p class="aviso">${texto(c.aviso)}</p>` : ""}
         <p class="muted">Conferido em ${texto(c.conferidoEm)}. <a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Abrir site da banca</a></p>
-        <button class="btn principal abrir-concurso" type="button">Abrir concurso</button>`;
+        <button class="btn principal gigante abrir-concurso" type="button">Abrir concurso</button>`;
       card.querySelector(".abrir-concurso").onclick = () => {
         estado.concursoId = c.id;
         estado.tela = "concurso";
@@ -716,26 +716,28 @@
     const bancasCatalogo = Array.from(new Set(DATA.concursos.map((c) => c.banca)));
     const bancasExtras = (f.banca || []).filter((b) => !bancasCatalogo.includes(b));
     app.innerHTML = `
-      <section class="cartao">
+      <section class="cartao cartao-jogo">
         <h1>Filtros</h1>
         <p>Os filtros se somam por E. Dentro do mesmo filtro, várias marcas somam por OU. A região continua valendo.</p>
         <label class="campo">Órgão <input id="orgao" type="text" value="${texto(f.orgao)}"></label>
         <label class="campo">Cargo <input id="cargo" type="text" value="${texto(f.cargo)}"></label>
-        <h2>Esfera</h2><div class="linha" id="esfera"></div>
-        <h2>Família</h2><div class="linha" id="familia"></div>
-        <h2>Tipo</h2><div class="linha" id="tipo"></div>
-        <h2>Banca</h2>
-        <label class="campo">Nome da banca, se não estiver na lista
-          <input id="banca-aberta" type="text" value="${texto(estado.bancaAberta)}" placeholder="Digite o nome da banca do edital">
-        </label>
-        <div class="linha">
-          <button class="btn" type="button" id="incluir-banca">Incluir banca</button>
+        <div class="bloco-filtro"><h2>Esfera</h2><div class="linha" id="esfera"></div></div>
+        <div class="bloco-filtro"><h2>Família</h2><div class="linha" id="familia"></div></div>
+        <div class="bloco-filtro"><h2>Tipo</h2><div class="linha" id="tipo"></div></div>
+        <div class="bloco-filtro">
+          <h2>Banca</h2>
+          <label class="campo">Nome da banca, se não estiver na lista
+            <input id="banca-aberta" type="text" value="${texto(estado.bancaAberta)}" placeholder="Digite o nome da banca do edital">
+          </label>
+          <div class="linha">
+            <button class="btn" type="button" id="incluir-banca">Incluir banca</button>
+          </div>
+          <div class="linha" id="banca"></div>
         </div>
-        <div class="linha" id="banca"></div>
-        <h2>Matéria</h2><div class="linha" id="materia"></div>
-        <h2>Modo de estudo</h2><div class="linha" id="modo"></div>
+        <div class="bloco-filtro"><h2>Matéria</h2><div class="linha" id="materia"></div></div>
+        <div class="bloco-filtro"><h2>Modo de estudo</h2><div class="linha" id="modo"></div></div>
         <p class="muted">O modo não esconde concurso. Ele escolhe de onde saem as questões.</p>
-        <button class="btn principal" id="salvar">Salvar filtros</button>
+        <button class="btn principal gigante" id="salvar">Salvar filtros</button>
       </section>`;
     function guardarCampos() {
       estado.perfil.filtros.orgao = document.getElementById("orgao").value;
@@ -794,20 +796,24 @@
   function telaPerfil() {
     const r = estado.perfil.regiao;
     app.innerHTML = `
-      <section class="cartao">
+      <section class="cartao cartao-jogo inicio-jogo">
+        ${htmlMascote("mascote-grande")}
         <h1>Perfil</h1>
         <p>${texto(estado.perfil.nome)}</p>
         <p>${texto(nomeMunicipio(r.municipioId))} · São Paulo · ${texto(r.recorte)}</p>
+        <div class="stats">
+          <div class="stat fogo"><span>Ofensiva</span><strong>${estado.perfil.progresso.ofensiva}</strong></div>
+          <div class="stat meta"><span>Lições</span><strong>${estado.perfil.progresso.licoes}</strong></div>
+        </div>
         <p>Nacionais: ${r.verNacionais ? "sim" : "não"}. Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}</p>
-        <p>Ofensiva: ${estado.perfil.progresso.ofensiva}. Lições concluídas: ${estado.perfil.progresso.licoes}.</p>
         <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Não há e-mail nem senha. Trocar de região refaz o catálogo e não apaga as matérias.</p>
         <label class="campo">Nome ou apelido
           <input id="nome-perfil" type="text" maxlength="40" value="${texto(estado.perfil.nome)}">
         </label>
-        <div class="linha">
+        <div class="acoes-inicio">
+          <button class="btn principal gigante" id="trocar">Trocar região</button>
           <button class="btn" id="salvar-nome">Salvar nome</button>
-          <button class="btn principal" id="trocar">Trocar região</button>
         </div>
       </section>
       ${htmlLevarProgresso(true)}`;
@@ -837,7 +843,7 @@
       <section class="cartao">
         <h2>Levar o progresso</h2>
         <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. O arquivo guarda nome, região, filtros e progresso. Não pedimos e-mail nem senha.</p>
-        ${podeBaixar ? `<p><button class="btn principal" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a conta local estiver pronta.</p>`}
+        ${podeBaixar ? `<p class="acoes-inicio"><button class="btn principal gigante" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a conta local estiver pronta.</p>`}
         <label class="campo">Restaurar um arquivo da Concurseira
           <input id="arquivo-progresso" type="file" accept="application/json,.json">
         </label>
@@ -1084,19 +1090,19 @@
     } else if (s.fase === "comando") {
       corpo += `<div class="comando" id="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button>`;
+      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button></div>`;
     } else if (s.fase === "estilo") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<button class="btn principal gigante" id="ir-responder">Responder</button>`;
+      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="ir-responder">Responder</button></div>`;
     } else if (s.fase === "responder" || s.fase === "eliminar") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       if (q.formato === "certo_errado") corpo += `<p class="aviso">No treino de certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
       corpo += `<p>${texto(q.enunciado)}</p><div id="alts"></div>`;
       if (q.formato === "multipla") corpo += `<p class="muted">Toque de novo numa alternativa para descartá-la. Isso é opcional e não muda a nota.</p>`;
-      corpo += `<button class="btn principal gigante" id="conferir">Conferir</button>`;
+      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="conferir">Conferir</button></div>`;
     } else if (s.fase === "explicar") {
       const ultimo = s.resultados[s.resultados.length - 1];
       marcarLoop(q.habilidade);
@@ -1112,7 +1118,7 @@
       corpo += `<div id="alts"></div>`;
       if (ultimo.acertou) corpo += `<p>${texto(q.explicacao.texto)}</p>`;
       if (q.lei) corpo += `<p class="muted">${texto(q.lei)}</p>`;
-      corpo += `<button class="btn principal gigante" id="seguir">Seguir</button>`;
+      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="seguir">Seguir</button></div>`;
     }
     corpo += `</section>`;
     app.innerHTML = corpo;
