@@ -32,7 +32,8 @@
     rascunho: rascunhoPadrao(),
     restauracaoPendente: null,
     mensagemProgresso: "",
-    erroProgresso: false
+    erroProgresso: false,
+    festaHoje: null
   };
 
   function rascunhoPadrao() {
@@ -285,15 +286,29 @@
       document.getElementById("hud-ofensiva-n").textContent = String(p.ofensiva || 0);
       const feita = p.ultimaLicao === hojeSP();
       document.getElementById("hud-meta").textContent = feita ? "Meta feita" : "Meta: 1 lição";
+      const ofensivaHud = document.querySelector(".hud-ofensiva");
+      const metaHud = document.getElementById("hud-meta");
+      if (estado.festaHoje && estado.tela === "inicio") {
+        ofensivaHud.classList.remove("pulso");
+        metaHud.classList.remove("pulso");
+        void ofensivaHud.offsetWidth;
+        ofensivaHud.classList.add("pulso");
+        metaHud.classList.add("pulso");
+      }
     }
-    if (emLicao) {
-      const s = estado.sessao;
-      const total = s.questoes.length || 1;
-      const pct = Math.max(8, Math.round((s.indice / total) * 100));
-      document.querySelector("#hud-progresso > span").style.width = pct + "%";
-      const rotulo = s.modo === "simulado" ? "Simulado" : "Questão";
-      document.getElementById("hud-licao-txt").textContent = rotulo + " " + (s.indice + 1) + " de " + total;
-    }
+    if (emLicao) atualizarProgressoLicao();
+  }
+
+  function atualizarProgressoLicao() {
+    const s = estado.sessao;
+    if (!s) return;
+    const total = s.questoes.length || 1;
+    const pct = Math.max(8, Math.round(((s.indice + 1) / total) * 100));
+    const barra = document.querySelector("#hud-progresso > span");
+    if (barra) barra.style.width = pct + "%";
+    const rotulo = s.modo === "simulado" ? "Simulado" : "Questão";
+    const txt = document.getElementById("hud-licao-txt");
+    if (txt) txt.textContent = rotulo + " " + (s.indice + 1) + " de " + total;
   }
 
   function render() {
@@ -535,14 +550,25 @@
     const p = estado.perfil.progresso;
     const feita = p.ultimaLicao === hojeSP();
     const n = concursosFiltrados().length;
-    app.innerHTML = `
+    const festa = estado.festaHoje;
+    const htmlFesta = festa ? `
+      <section class="cartao celebracao" id="celebracao-hoje">
+        ${htmlMascote("mascote-grande mascote-festa")}
+        <h2>Lição do dia concluída!</h2>
+        <p>Ofensiva: ${festa.ofensiva} ${festa.ofensiva === 1 ? "dia" : "dias"}. Meta de hoje: feita.</p>
+        <div class="stats">
+          <div class="stat fogo pulso"><span>Ofensiva</span><strong>${festa.ofensiva} ${festa.ofensiva === 1 ? "dia" : "dias"}</strong></div>
+          <div class="stat meta pulso"><span>Meta de hoje</span><strong>Feita</strong></div>
+        </div>
+      </section>` : "";
+    app.innerHTML = htmlFesta + `
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>Lição do dia</h1>
         <p>${texto(estado.perfil.nome)}, meta curta: uma lição de 8 a 12 minutos. ${feita ? "A lição de hoje já foi feita. Você pode treinar de novo." : "Concluir a lição mantém a ofensiva."}</p>
         <div class="stats">
-          <div class="stat fogo"><span>Ofensiva</span><strong>${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</strong></div>
-          <div class="stat meta"><span>Meta de hoje</span><strong>${feita ? "Feita" : "1 lição"}</strong></div>
+          <div class="stat fogo${festa ? " pulso" : ""}"><span>Ofensiva</span><strong>${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</strong></div>
+          <div class="stat meta${festa ? " pulso" : ""}"><span>Meta de hoje</span><strong>${feita ? "Feita" : "1 lição"}</strong></div>
         </div>
         <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
         <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
@@ -559,9 +585,10 @@
         <h2>Como a questão é ensinada</h2>
         <p>Ler o comando, olhar o estilo da banca, responder, eliminar alternativas, conferir o gabarito e ler a explicação. Se errar, a mesma habilidade volta ainda nesta lição.</p>
       </section>`;
-    document.getElementById("comecar").onclick = () => iniciarLicao("licao");
-    document.getElementById("revisao").onclick = () => iniciarLicao("revisao");
-    document.getElementById("simulado").onclick = () => iniciarLicao("simulado");
+    document.getElementById("comecar").onclick = () => { estado.festaHoje = null; iniciarLicao("licao"); };
+    document.getElementById("revisao").onclick = () => { estado.festaHoje = null; iniciarLicao("revisao"); };
+    document.getElementById("simulado").onclick = () => { estado.festaHoje = null; iniciarLicao("simulado"); };
+    if (festa) window.scrollTo(0, 0);
   }
 
   function telaTrilha() {
@@ -583,14 +610,19 @@
         bola.className = "no-bola";
         bola.textContent = avancada ? "★" : String(i + 1);
         bola.setAttribute("aria-label", "Treinar " + h.nome);
-        bola.onclick = () => iniciarLicao("assunto", h.id);
         const info = document.createElement("div");
         info.className = "no-info";
         info.innerHTML = `<strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${texto(h.ensino)}</div><div class="muted">${p.acertos}/${p.vistas || 0} · ${avancada ? "Passou pelo loop e acertou o bastante." : (p.loop ? "Já passou pelo loop. Faltam acertos para avançar." : "Ainda não passou pelo loop desta habilidade.")}</div>`;
         const btn = document.createElement("button");
-        btn.className = "btn";
+        btn.className = "btn principal";
         btn.textContent = "Treinar";
-        btn.onclick = () => iniciarLicao("assunto", h.id);
+        const abrir = () => iniciarLicao("assunto", h.id);
+        bola.onclick = abrir;
+        btn.onclick = abrir;
+        no.onclick = (e) => {
+          if (e.target.closest("button")) return;
+          abrir();
+        };
         info.appendChild(btn);
         no.appendChild(bola);
         no.appendChild(info);
@@ -1081,84 +1113,42 @@
       <div class="progresso"><span style="width:${pct}%"></span></div>
       <p class="muted">${s.modo === "simulado" ? "Simulado" : "Questão"} ${s.indice + 1} de ${total}${s.modo === "simulado" ? " · " + tempoDecorrido(s.inicio) : ""}</p>`;
 
-    if (s.modo === "simulado") {
+    if (s.modo === "simulado" && s.fase !== "explicar") {
       corpo += `<p class="aviso">${texto(s.avisoFormato || "")} ${s.formatoSimulado === "certo_errado" || q.formato === "certo_errado" ? "No certo ou errado, erro anula acerto e branco vale zero." : "Simulado curto. Não é uma prova oficial inteira."}</p>`;
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
       corpo += `<div id="alts"></div>`;
-      corpo += `<div class="linha"><button class="btn" id="branco">Deixar em branco</button><button class="btn principal" id="proxima-sim">Confirmar</button></div>`;
+      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao linha"><button class="btn" id="branco">Deixar em branco</button><button class="btn principal" id="proxima-sim" ${s.escolha == null && !s.branco ? "disabled" : ""}>Confirmar</button></div>`;
     } else if (s.fase === "comando") {
       corpo += `<div class="comando" id="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button></div>`;
+      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button></div>`;
     } else if (s.fase === "estilo") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="ir-responder">Responder</button></div>`;
+      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="ir-responder">Responder</button></div>`;
     } else if (s.fase === "responder" || s.fase === "eliminar") {
       corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
       corpo += `<p class="estilo">${texto(estilo)}</p>`;
       if (q.formato === "certo_errado") corpo += `<p class="aviso">No treino de certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
       corpo += `<p>${texto(q.enunciado)}</p><div id="alts"></div>`;
       if (q.formato === "multipla") corpo += `<p class="muted">Toque de novo numa alternativa para descartá-la. Isso é opcional e não muda a nota.</p>`;
-      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="conferir">Conferir</button></div>`;
+      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="conferir" ${s.escolha == null ? "disabled" : ""}>Conferir</button></div>`;
     } else if (s.fase === "explicar") {
       const ultimo = s.resultados[s.resultados.length - 1];
       marcarLoop(q.habilidade);
       salvar();
-      if (ultimo.acertou) {
-        corpo += `<p class="feedback ok">Você acertou.</p>`;
-        corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
-      } else {
-        corpo += `<p class="feedback ruim">Você errou. Você marcou: ${texto(escolhaTexto(q, ultimo.escolha, ultimo.branco))}.</p>`;
-        corpo += `<p>${texto(q.explicacao.texto)}</p>`;
-        corpo += `<p>Gabarito: ${texto(gabaritoTexto(q))}</p>`;
-      }
+      corpo += htmlFeedbackLicao(q, ultimo);
+      corpo += htmlExplicacaoLicao(q, ultimo);
       corpo += `<div id="alts"></div>`;
-      if (ultimo.acertou) corpo += `<p>${texto(q.explicacao.texto)}</p>`;
-      if (q.lei) corpo += `<p class="muted">${texto(q.lei)}</p>`;
-      corpo += `<div class="acoes-inicio"><button class="btn principal gigante" id="seguir">Seguir</button></div>`;
+      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="seguir">Seguir</button></div>`;
+    } else {
+      corpo += `</section>`;
     }
-    corpo += `</section>`;
     app.innerHTML = corpo;
 
-    const alts = document.getElementById("alts");
-    if (alts) {
-      alternativasDe(q).forEach((alt, i) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "alternativa";
-        const letra = q.formato === "certo_errado" ? (alt === "Certo" ? "C" : "E") : String.fromCharCode(65 + i);
-        b.innerHTML = `<span class="letra">${letra}</span><span class="alt-texto">${texto(alt)}</span>`;
-        const valor = q.formato === "certo_errado" ? alt : i;
-        if (s.escolha === valor) b.classList.add("escolhida");
-        if (s.descartadas.includes(i)) b.classList.add("descartada");
-        if (s.fase === "explicar") {
-          const certo = q.formato === "certo_errado" ? alt === q.gabarito : i === q.gabarito;
-          if (certo) b.classList.add("certa");
-          else if (s.escolha === valor) b.classList.add("errada");
-        } else {
-          b.onclick = () => {
-            if (s.fase === "eliminar" || s.fase === "responder") {
-              if (s.escolha === valor && q.formato === "multipla") {
-                if (!s.descartadas.includes(i)) s.descartadas.push(i);
-                s.escolha = null;
-              } else {
-                s.escolha = valor;
-                s.descartadas = s.descartadas.filter((x) => x !== i);
-              }
-              render();
-            } else if (s.modo === "simulado") {
-              s.escolha = valor;
-              s.branco = false;
-              render();
-            }
-          };
-        }
-        alts.appendChild(b);
-      });
-    }
+    montarAlternativas(q, s.fase === "explicar");
 
     const li = document.getElementById("li-comando");
     if (li) li.onclick = () => { s.comandoLido = true; s.fase = "estilo"; render(); };
@@ -1171,23 +1161,177 @@
     const branco = document.getElementById("branco");
     if (branco) branco.onclick = () => { s.escolha = null; s.branco = true; registrarResposta(true); s.fase = "explicar"; render(); };
     const prox = document.getElementById("proxima-sim");
-    if (prox) prox.onclick = () => {
-      if (s.escolha == null && !s.branco) return;
-      registrarResposta(s.branco);
-      if (s.indice >= s.questoes.length - 1) {
-        s.indice = 0;
-        s.fase = "explicar";
-        s.escolha = s.resultados[0] ? s.resultados[0].escolha : null;
-        estado.tela = "licao";
-        mostrarRevisaoSimulado();
-      } else {
-        s.indice += 1;
-        s.escolha = null;
-        s.branco = false;
-        s.descartadas = [];
-        render();
+    if (prox) prox.onclick = confirmarSimulado;
+    if (s.fase === "explicar") revelarFeedback();
+    else {
+      const ultimo = document.querySelector("#alts .alternativa:last-child") || document.querySelector("#app .cartao:last-of-type");
+      liberarEspacoDaBarra(ultimo);
+    }
+  }
+
+  function htmlFeedbackLicao(q, ultimo) {
+    if (ultimo.acertou) {
+      return `<div class="feedback ok" id="feedback-licao"><strong>Você acertou.</strong><span>Gabarito: ${texto(gabaritoTexto(q))}</span></div>`;
+    }
+    const marcada = escolhaTexto(q, ultimo.escolha, ultimo.branco);
+    const ponto = /[.!?]$/.test(marcada) ? "" : ".";
+    return `<div class="feedback ruim" id="feedback-licao"><strong>Você errou. Você marcou: ${texto(marcada)}${ponto}</strong><span>Gabarito: ${texto(gabaritoTexto(q))}</span></div>`;
+  }
+
+  function htmlExplicacaoLicao(q, ultimo) {
+    let html = `<div class="explicacao-box" id="explicacao-licao"><p>${texto(q.explicacao.texto)}</p>`;
+    if (q.lei) html += `<p class="muted">${texto(q.lei)}</p>`;
+    html += `</div>`;
+    return html;
+  }
+
+  function montarAlternativas(q, travadas) {
+    const s = estado.sessao;
+    const alts = document.getElementById("alts");
+    if (!alts) return;
+    alts.innerHTML = "";
+    alternativasDe(q).forEach((alt, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "alternativa";
+      const letra = q.formato === "certo_errado" ? (alt === "Certo" ? "C" : "E") : String.fromCharCode(65 + i);
+      b.innerHTML = `<span class="letra">${letra}</span><span class="alt-texto">${texto(alt)}</span>`;
+      b.dataset.indice = String(i);
+      if (travadas) b.disabled = true;
+      else b.onclick = () => escolherAlternativa(i);
+      alts.appendChild(b);
+    });
+    pintarAlternativas(travadas);
+  }
+
+  function valorAlternativa(q, i) {
+    return q.formato === "certo_errado" ? alternativasDe(q)[i] : i;
+  }
+
+  function pintarAlternativas(travadas) {
+    const s = estado.sessao;
+    const q = questaoAtual();
+    const alts = document.getElementById("alts");
+    if (!s || !q || !alts) return;
+    alts.querySelectorAll(".alternativa").forEach((b, i) => {
+      const valor = valorAlternativa(q, i);
+      b.classList.toggle("escolhida", s.escolha === valor && !travadas);
+      b.classList.toggle("descartada", s.descartadas.includes(i));
+      b.setAttribute("aria-pressed", s.escolha === valor ? "true" : "false");
+      if (travadas) {
+        const certo = q.formato === "certo_errado" ? alternativasDe(q)[i] === q.gabarito : i === q.gabarito;
+        b.classList.toggle("certa", certo);
+        b.classList.toggle("errada", !certo && s.escolha === valor);
+        b.disabled = true;
       }
-    };
+    });
+    const conferir = document.getElementById("conferir");
+    if (conferir) conferir.disabled = s.escolha == null;
+    const prox = document.getElementById("proxima-sim");
+    if (prox) prox.disabled = s.escolha == null && !s.branco;
+  }
+
+  function escolherAlternativa(i) {
+    const s = estado.sessao;
+    const q = questaoAtual();
+    if (!s || !q || s.fase === "explicar") return;
+    const valor = valorAlternativa(q, i);
+    if (s.modo === "simulado") {
+      s.escolha = valor;
+      s.branco = false;
+    } else if (s.fase === "eliminar" || s.fase === "responder") {
+      if (s.escolha === valor && q.formato === "multipla") {
+        if (!s.descartadas.includes(i)) s.descartadas.push(i);
+        s.escolha = null;
+      } else {
+        s.escolha = valor;
+        s.descartadas = s.descartadas.filter((x) => x !== i);
+      }
+    } else {
+      return;
+    }
+    pintarAlternativas(false);
+    const botao = document.querySelector('#alts .alternativa[data-indice="' + i + '"]');
+    if (botao) {
+      botao.classList.remove("toque");
+      void botao.offsetWidth;
+      botao.classList.add("toque");
+    }
+    const ultimo = document.querySelector("#alts .alternativa:last-child");
+    liberarEspacoDaBarra(ultimo);
+  }
+
+  function barraAcoes() {
+    return document.querySelector("#app .acoes-licao");
+  }
+
+  function liberarEspacoDaBarra(alvo) {
+    const barra = barraAcoes();
+    if (!barra || !alvo) return;
+    const bar = barra.getBoundingClientRect();
+    const box = alvo.getBoundingClientRect();
+    if (box.bottom > bar.top - 10) window.scrollBy(0, box.bottom - bar.top + 16);
+  }
+
+  function revelarFeedback() {
+    const alvo = document.getElementById("feedback-licao");
+    if (alvo) alvo.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const explicacao = document.getElementById("explicacao-licao");
+    liberarEspacoDaBarra(explicacao || alvo);
+    const seguir = document.getElementById("seguir");
+    if (seguir) seguir.focus({ preventScroll: true });
+  }
+
+  function mostrarFeedbackNoLugar() {
+    const s = estado.sessao;
+    const q = questaoAtual();
+    const ultimo = s.resultados[s.resultados.length - 1];
+    const cartao = app.querySelector(".cartao:last-of-type") || app.querySelector(".cartao");
+    const alts = document.getElementById("alts");
+    if (!cartao || !alts || !ultimo) {
+      render();
+      return;
+    }
+    marcarLoop(q.habilidade);
+    salvar();
+    if (!document.getElementById("feedback-licao")) {
+      alts.insertAdjacentHTML("beforebegin", htmlFeedbackLicao(q, ultimo) + htmlExplicacaoLicao(q, ultimo));
+    }
+    pintarAlternativas(true);
+    cartao.querySelectorAll(".muted").forEach((el) => {
+      if (/descartá-la/.test(el.textContent)) el.remove();
+    });
+    let acoes = document.querySelector("#app .acoes-licao");
+    if (!acoes) {
+      cartao.insertAdjacentHTML("afterend", `<div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"></div>`);
+      acoes = document.querySelector("#app .acoes-licao");
+    }
+    if (acoes) {
+      acoes.className = "acoes-licao";
+      acoes.innerHTML = `<button class="btn principal gigante" id="seguir">Seguir</button>`;
+      document.getElementById("seguir").onclick = avancar;
+    }
+    atualizarProgressoLicao();
+    revelarFeedback();
+  }
+
+  function confirmarSimulado() {
+    const s = estado.sessao;
+    if (s.escolha == null && !s.branco) return;
+    registrarResposta(s.branco);
+    if (s.indice >= s.questoes.length - 1) {
+      s.indice = 0;
+      s.fase = "explicar";
+      s.escolha = s.resultados[0] ? s.resultados[0].escolha : null;
+      estado.tela = "licao";
+      mostrarRevisaoSimulado();
+    } else {
+      s.indice += 1;
+      s.escolha = null;
+      s.branco = false;
+      s.descartadas = [];
+      render();
+    }
   }
 
   function mostrarRevisaoSimulado() {
@@ -1221,7 +1365,7 @@
     salvar();
     if (s.modo !== "simulado") {
       s.fase = "explicar";
-      render();
+      mostrarFeedbackNoLugar();
     }
   }
 
@@ -1259,6 +1403,7 @@
       }
       estado.perfil.primeiraLicao = false;
       salvar();
+      estado.festaHoje = { ofensiva: p.ofensiva, licoes: p.licoes };
     }
     estado.tela = "fim";
     render();
@@ -1279,6 +1424,7 @@
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>${s.modo === "simulado" ? "Fim do simulado" : "Lição concluída"}</h1>
+        ${s.modo === "licao" ? `<p class="ok">Ofensiva: ${estado.perfil.progresso.ofensiva} ${estado.perfil.progresso.ofensiva === 1 ? "dia" : "dias"}. Meta de hoje: feita.</p>` : ""}
         ${formatoFim}
         <p>${texto(nota)}</p>
         <p>${pior ? "O erro mais importante: " + texto(pior.explicacao.texto) : "Nenhum erro nesta série."}</p>
@@ -1294,7 +1440,44 @@
     estado.tela = btn.dataset.tela;
     estado.sessao = null;
     estado.concursoId = null;
+    if (estado.tela !== "inicio") estado.festaHoje = null;
     render();
+  });
+
+  function campoDeTextoAtivo(alvo) {
+    if (!alvo) return false;
+    const tag = alvo.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || alvo.isContentEditable;
+  }
+
+  function cliqueSePuder(id) {
+    const btn = document.getElementById(id);
+    if (btn && !btn.disabled) btn.click();
+  }
+
+  document.addEventListener("keydown", (e) => {
+    if (campoDeTextoAtivo(e.target)) return;
+    if (estado.tela !== "licao" || !estado.sessao) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const s = estado.sessao;
+    const q = questaoAtual();
+    if (!q) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (s.fase === "comando") cliqueSePuder("li-comando");
+      else if (s.fase === "estilo") cliqueSePuder("ir-responder");
+      else if (s.modo === "simulado" && s.fase !== "explicar") cliqueSePuder("proxima-sim");
+      else if (s.fase === "responder" || s.fase === "eliminar") cliqueSePuder("conferir");
+      else if (s.fase === "explicar") cliqueSePuder("seguir");
+      return;
+    }
+    const n = Number(e.key);
+    if (!n || n < 1) return;
+    if (s.fase !== "responder" && s.fase !== "eliminar" && !(s.modo === "simulado" && s.fase !== "explicar")) return;
+    const total = alternativasDe(q).length;
+    if (n > total) return;
+    e.preventDefault();
+    escolherAlternativa(n - 1);
   });
 
   fetch("js/municipios.json")
