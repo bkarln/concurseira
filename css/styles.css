@@ -209,11 +209,11 @@ a { color: var(--azul); font-weight: 800; }
 h1, h2, h3 { margin-top: 0; font-weight: 900; letter-spacing: -0.02em; }
 h1 { font-size: 1.8rem; }
 h2 { font-size: 1.25rem; }
-.muted { color: var(--suave); font-weight: 700; }
+.muted { color: var(--suave); font-weight: 700; overflow-wrap: anywhere; }
 .grade { display: grid; gap: 12px; }
 .linha { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 label.campo { display: grid; gap: 6px; margin: 12px 0; font-weight: 800; }
-input[type="search"], input[type="text"], input[type="file"], select {
+input[type="search"], input[type="text"], input[type="email"], input[type="password"], input[type="file"], select {
   width: 100%;
   padding: 12px 14px;
   border-radius: 14px;
@@ -257,6 +257,18 @@ input:focus, select:focus {
 }
 .ok { color: var(--verde-escuro); font-weight: 900; }
 .ruim { color: var(--vermelho); font-weight: 900; }
+.abas-auth {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.abas-auth .btn { width: 100%; }
+.abas-auth .btn.marcado {
+  background: var(--verde-claro);
+  color: #2f6d00;
+  border-color: var(--verde);
+}
 
 .comando {
   background: #eef9ff;
