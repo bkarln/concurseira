@@ -1,10 +1,16 @@
 (function () {
   const F = window.ConcurseiraFilters;
   const P = window.ConcurseiraProgresso;
+  const C = window.ConcurseiraConta;
   const DATA = window.CONCURSEIRA_DATA;
-  const STORE = "concurseira-v1";
+  const SUPABASE_URL = "https://imnqsgmnmpzewantblmp.supabase.co";
+  const SUPABASE_CHAVE = "sb_publishable_eVW2ewaEnBpokckdcVrNyw_3SzP6K4B";
   const app = document.getElementById("app");
   const nav = document.getElementById("nav");
+  let cliente = null;
+  let salvarRemotoTimer = null;
+  let salvandoRemoto = false;
+  let salvarRemotoDeNovo = false;
   const FAMILIAS = [
     ["prefeitura", "Prefeitura"], ["camara", "Câmara"], ["autarquia", "Autarquia"],
     ["administrativo", "Administrativo"], ["educacao", "Educação"], ["policia", "Polícia"],
@@ -21,18 +27,26 @@
   const TIPOS = { concurso: "Concurso", processo_seletivo: "Processo seletivo" };
 
   const estado = {
-    tela: "conta",
+    tela: "entrar",
     municipios: [],
     perfil: null,
     sessao: null,
+    usuario: null,
     buscaMun: "",
     concursoId: null,
     nomeRascunho: "",
+    emailRascunho: "",
+    modoAuth: "entrar",
     bancaAberta: "",
     rascunho: rascunhoPadrao(),
     restauracaoPendente: null,
     mensagemProgresso: "",
     erroProgresso: false,
+    mensagemAuth: "",
+    erroAuth: false,
+    avisoConfirmacao: false,
+    ocupadoAuth: false,
+    falhaCarga: false,
     festaHoje: null
   };
 
@@ -58,13 +72,180 @@
     return d.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   }
 
-  function carregar() {
-    try { return JSON.parse(localStorage.getItem(STORE) || "null"); }
+  function chaveLocalAtual() {
+    return estado.usuario ? C.chaveLocal(estado.usuario.id) : null;
+  }
+
+  function carregarLocal() {
+    const chave = chaveLocalAtual();
+    if (!chave) return null;
+    try { return JSON.parse(localStorage.getItem(chave) || "null"); }
     catch (e) { return null; }
   }
 
+  function salvarLocal() {
+    const chave = chaveLocalAtual();
+    if (!chave || !estado.perfil) return;
+    localStorage.setItem(chave, JSON.stringify(estado.perfil));
+  }
+
   function salvar() {
-    localStorage.setItem(STORE, JSON.stringify(estado.perfil));
+    salvarLocal();
+    agendarSalvarRemoto();
+  }
+
+  function avisoProgresso() {
+    return "A conta em que você entrou guarda o estudo. O arquivo continua útil como cópia.";
+  }
+
+  function criarCliente() {
+    if (cliente) return cliente;
+    if (!window.supabase || typeof window.supabase.createClient !== "function") return null;
+    cliente = window.supabase.createClient(SUPABASE_URL, SUPABASE_CHAVE, {
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    });
+    return cliente;
+  }
+
+  function limparEstudoDaTela() {
+    estado.perfil = null;
+    estado.sessao = null;
+    estado.concursoId = null;
+    estado.festaHoje = null;
+    estado.restauracaoPendente = null;
+    estado.progressoGuardado = null;
+    estado.rascunho = rascunhoPadrao();
+    estado.nomeRascunho = "";
+    estado.mensagemProgresso = "";
+    estado.erroProgresso = false;
+  }
+
+  function aplicarPerfil(perfil) {
+    estado.perfil = perfil;
+    garantirProgresso(estado.perfil);
+    estado.nomeRascunho = perfil.nome || "";
+    estado.tela = perfil.nome && perfil.regiao && perfil.regiao.municipioId ? "inicio" : (perfil.nome ? "onboarding" : "conta");
+  }
+
+  async function carregarProgressoRemoto() {
+    const sb = criarCliente();
+    if (!sb || !estado.usuario) return { ok: false, erro: "Não foi possível conferir a sessão. Tente de novo." };
+    const { data, error } = await sb
+      .from("progresso_estudo")
+      .select("dados")
+      .eq("user_id", estado.usuario.id)
+      .maybeSingle();
+    if (error) {
+      return { ok: false, erro: C.ehFalhaDeRede(error) ? C.mensagemAuth(error, "sessao") : "Não foi possível ler o progresso desta conta." };
+    }
+    if (!data) return { ok: true, perfil: null };
+    return C.lerNuvem(data.dados, opcoesProgresso(), P);
+  }
+
+  async function salvarRemoto() {
+    const sb = criarCliente();
+    if (!sb || !estado.usuario || !estado.perfil) return;
+    if (salvandoRemoto) {
+      salvarRemotoDeNovo = true;
+      return;
+    }
+    const pacote = P.montarExportacao(estado.perfil);
+    if (!pacote) return;
+    salvandoRemoto = true;
+    try {
+      const { error } = await sb.from("progresso_estudo").upsert({
+        user_id: estado.usuario.id,
+        dados: pacote,
+        atualizado_em: new Date().toISOString()
+      }, { onConflict: "user_id" });
+      if (error) {
+        estado.erroProgresso = true;
+        estado.mensagemProgresso = C.ehFalhaDeRede(error)
+          ? "O estudo ficou neste navegador, mas a conta não pôde ser atualizada agora."
+          : "O estudo ficou neste navegador, mas não foi possível guardar na conta agora.";
+      }
+    } catch (e) {
+      estado.erroProgresso = true;
+      estado.mensagemProgresso = "O estudo ficou neste navegador, mas a conta não pôde ser atualizada agora.";
+    } finally {
+      salvandoRemoto = false;
+      if (salvarRemotoDeNovo) {
+        salvarRemotoDeNovo = false;
+        salvarRemoto();
+      }
+    }
+  }
+
+  function agendarSalvarRemoto() {
+    if (!estado.usuario || !estado.perfil) return;
+    clearTimeout(salvarRemotoTimer);
+    salvarRemotoTimer = setTimeout(() => { salvarRemoto(); }, 350);
+  }
+
+  async function entrarComUsuario(usuario) {
+    estado.usuario = { id: usuario.id, email: usuario.email || "" };
+    estado.emailRascunho = usuario.email || estado.emailRascunho;
+    estado.mensagemAuth = "";
+    estado.erroAuth = false;
+    estado.avisoConfirmacao = false;
+    estado.falhaCarga = false;
+    limparEstudoDaTela();
+    const remoto = await carregarProgressoRemoto();
+    if (!remoto.ok) {
+      const local = carregarLocal();
+      if (local && local.regiao && local.regiao.municipioId) {
+        aplicarPerfil(local);
+        estado.erroProgresso = true;
+        estado.mensagemProgresso = remoto.erro + " O estudo deste navegador continua visível.";
+        render();
+        return;
+      }
+      estado.falhaCarga = true;
+      estado.erroAuth = true;
+      estado.mensagemAuth = remoto.erro;
+      estado.tela = "carga";
+      render();
+      return;
+    }
+    if (remoto.perfil) {
+      aplicarPerfil(remoto.perfil);
+      salvarLocal();
+      render();
+      return;
+    }
+    const local = carregarLocal();
+    if (local && local.nome) {
+      if (local.regiao && local.regiao.municipioId) {
+        aplicarPerfil(local);
+        salvar();
+      } else {
+        estado.nomeRascunho = local.nome;
+        estado.tela = "onboarding";
+      }
+      render();
+      return;
+    }
+    estado.falhaCarga = false;
+    estado.tela = "conta";
+    render();
+  }
+
+  function telaCarga() {
+    app.innerHTML = `
+      <section class="cartao inicio-jogo">
+        ${htmlMascote("mascote-grande")}
+        <h1>Não foi possível abrir o estudo</h1>
+        <p class="ruim">${texto(estado.mensagemAuth || "Não foi possível ler o progresso desta conta.")}</p>
+        <p>A entrada na conta não mostrou o estudo de outra pessoa. Tente de novo.</p>
+        <div class="acoes-inicio">
+          <button class="btn principal gigante" id="tentar-carga">Tentar de novo</button>
+          <button class="btn" id="sair-carga">Sair</button>
+        </div>
+      </section>`;
+    document.getElementById("tentar-carga").onclick = () => {
+      if (estado.usuario) entrarComUsuario(estado.usuario);
+    };
+    document.getElementById("sair-carga").onclick = sairDaConta;
   }
 
   function progressoVazio() {
@@ -275,7 +456,7 @@
   function atualizarHud() {
     const hud = document.getElementById("hud");
     const hudLicao = document.getElementById("hud-licao");
-    const temPerfil = !!estado.perfil;
+    const temPerfil = !!estado.usuario && !!estado.perfil;
     hud.hidden = !temPerfil;
     document.body.classList.toggle("tem-perfil", temPerfil);
     const emLicao = estado.tela === "licao" && !!estado.sessao;
@@ -312,16 +493,21 @@
   }
 
   function render() {
-    nav.hidden = !estado.perfil;
+    const autenticada = !!estado.usuario;
+    nav.hidden = !autenticada || !estado.perfil;
     nav.querySelectorAll("button").forEach((b) => {
       const telaNav = estado.tela === "concurso" ? "catalogo" : estado.tela;
       b.classList.toggle("ativo", b.dataset.tela === telaNav);
     });
-    if (!estado.perfil && estado.tela !== "conta" && estado.tela !== "onboarding") estado.tela = "conta";
-    if (estado.perfil && !estado.perfil.nome && estado.tela !== "conta") estado.tela = "conta";
-    nav.hidden = !estado.perfil;
+    if (!autenticada) estado.tela = "entrar";
+    else if (estado.falhaCarga) estado.tela = "carga";
+    else if (!estado.perfil && estado.tela !== "conta" && estado.tela !== "onboarding") estado.tela = estado.nomeRascunho ? "onboarding" : "conta";
+    else if (estado.perfil && !estado.perfil.nome && estado.tela !== "conta") estado.tela = "conta";
+    nav.hidden = !autenticada || !estado.perfil;
     atualizarHud();
     const telas = {
+      entrar: telaEntrar,
+      carga: telaCarga,
       conta: telaConta,
       onboarding: telaOnboarding,
       inicio: telaInicio,
@@ -336,14 +522,124 @@
     (telas[estado.tela] || telaInicio)();
   }
 
+  function telaEntrar() {
+    const criar = estado.modoAuth === "criar";
+    app.innerHTML = `
+      <section class="cartao inicio-jogo">
+        ${htmlMascote("mascote-grande")}
+        <h1>${criar ? "Criar conta" : "Entrar"}</h1>
+        <p>Use e-mail e senha. A conta guarda o estudo.</p>
+        <div class="abas-auth">
+          <button class="btn${criar ? "" : " marcado"}" type="button" id="modo-entrar">Entrar</button>
+          <button class="btn${criar ? " marcado" : ""}" type="button" id="modo-criar">Criar conta</button>
+        </div>
+        ${criar ? `<p class="aviso">Depois de criar a conta, abra o e-mail de confirmação. Só então você consegue entrar.</p>` : ""}
+        <p class="aviso">${texto(avisoProgresso())} Sem entrar, o estudo desta conta não aparece.</p>
+        <label class="campo">E-mail
+          <input id="email" type="email" maxlength="120" value="${texto(estado.emailRascunho)}" placeholder="seu@email.com" autocomplete="email">
+        </label>
+        <label class="campo">Senha
+          <input id="senha" type="password" maxlength="72" placeholder="${criar ? "Pelo menos 6 caracteres" : "Sua senha"}" autocomplete="${criar ? "new-password" : "current-password"}">
+        </label>
+        ${estado.mensagemAuth ? `<p class="${estado.erroAuth ? "ruim" : "ok"}">${texto(estado.mensagemAuth)}</p>` : ""}
+        <button class="btn principal gigante" id="enviar-auth" ${estado.ocupadoAuth ? "disabled" : ""}>${estado.ocupadoAuth ? "Aguarde…" : (criar ? "Criar conta" : "Entrar")}</button>
+      </section>`;
+    document.getElementById("modo-entrar").onclick = () => {
+      estado.modoAuth = "entrar";
+      estado.mensagemAuth = "";
+      estado.erroAuth = false;
+      estado.avisoConfirmacao = false;
+      render();
+    };
+    document.getElementById("modo-criar").onclick = () => {
+      estado.modoAuth = "criar";
+      estado.mensagemAuth = "";
+      estado.erroAuth = false;
+      render();
+    };
+    const email = document.getElementById("email");
+    const senha = document.getElementById("senha");
+    email.oninput = () => { estado.emailRascunho = email.value; };
+    document.getElementById("enviar-auth").onclick = () => enviarAuth(email.value, senha.value);
+    senha.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") enviarAuth(email.value, senha.value);
+    });
+    email.focus();
+  }
+
+  async function enviarAuth(emailBruto, senha) {
+    if (estado.ocupadoAuth) return;
+    const email = String(emailBruto || "").trim();
+    estado.emailRascunho = email;
+    if (!C.emailValido(email)) {
+      estado.erroAuth = true;
+      estado.mensagemAuth = "Informe um e-mail válido.";
+      render();
+      return;
+    }
+    if (!C.senhaValida(senha)) {
+      estado.erroAuth = true;
+      estado.mensagemAuth = "A senha precisa ter pelo menos 6 caracteres.";
+      render();
+      return;
+    }
+    const sb = criarCliente();
+    if (!sb) {
+      estado.erroAuth = true;
+      estado.mensagemAuth = "Não foi possível carregar o serviço de contas. Confira a conexão e tente de novo.";
+      render();
+      return;
+    }
+    estado.ocupadoAuth = true;
+    estado.erroAuth = false;
+    estado.mensagemAuth = "";
+    render();
+    try {
+      if (estado.modoAuth === "criar") {
+        const { data, error } = await sb.auth.signUp({ email, password: senha });
+        estado.ocupadoAuth = false;
+        if (error) {
+          estado.erroAuth = true;
+          estado.mensagemAuth = C.mensagemAuth(error, "criar");
+          render();
+          return;
+        }
+        if (data.session && data.user) {
+          await entrarComUsuario(data.user);
+          return;
+        }
+        estado.modoAuth = "entrar";
+        estado.avisoConfirmacao = true;
+        estado.erroAuth = false;
+        estado.mensagemAuth = "Conta criada. Abra o e-mail de confirmação e depois entre com o mesmo e-mail e senha.";
+        render();
+        return;
+      }
+      const { data, error } = await sb.auth.signInWithPassword({ email, password: senha });
+      estado.ocupadoAuth = false;
+      if (error || !data.session || !data.user) {
+        estado.erroAuth = true;
+        estado.mensagemAuth = C.mensagemAuth(error || { message: "login failed" }, "entrar");
+        render();
+        return;
+      }
+      await entrarComUsuario(data.user);
+    } catch (e) {
+      estado.ocupadoAuth = false;
+      estado.erroAuth = true;
+      estado.mensagemAuth = C.mensagemAuth(e, estado.modoAuth === "criar" ? "criar" : "entrar");
+      render();
+    }
+  }
+
   function telaConta() {
     const nomeAtual = (estado.perfil && estado.perfil.nome) || estado.nomeRascunho || "";
     app.innerHTML = `
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>Como você quer ser chamada?</h1>
-        <p>Informe um nome ou apelido. Não pedimos e-mail nem senha.</p>
-        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Trocar de aparelho, de navegador ou limpar os dados apaga o estudo que não foi baixado.</p>
+        <p>Informe um nome ou apelido. A conta já está aberta com ${texto(estado.usuario && estado.usuario.email ? estado.usuario.email : "o seu e-mail")}.</p>
+        <p class="aviso">${texto(avisoProgresso())}</p>
         <label class="campo">Nome ou apelido
           <input id="nome" type="text" maxlength="40" value="${texto(nomeAtual)}" placeholder="Como prefere ser chamada" autocomplete="nickname">
         </label>
@@ -508,7 +804,7 @@
         <p>Capital/interior: ${texto(recorteNome)}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}.</p>
         <p class="aviso">${texto(DATA.avisoCatalogo)}</p>
-        <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
+        <p class="muted">${texto(avisoProgresso())}</p>
         <div class="linha">
           <button class="btn" id="voltar">Voltar</button>
           <button class="btn principal gigante" id="confirmar">Confirmar e ir para a lição</button>
@@ -571,7 +867,7 @@
           <div class="stat meta${festa ? " pulso" : ""}"><span>Meta de hoje</span><strong>${feita ? "Feita" : "1 lição"}</strong></div>
         </div>
         <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
-        <p class="muted">O progresso continua neste navegador até você baixar o arquivo no perfil.</p>
+        <p class="muted">${texto(avisoProgresso())}</p>
         ${estado.mensagemProgresso ? `<p class="${estado.erroProgresso ? "ruim" : "ok"}">${texto(estado.mensagemProgresso)}</p>` : ""}
         <div class="acoes-inicio">
           <button class="btn principal gigante" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
@@ -832,6 +1128,7 @@
         ${htmlMascote("mascote-grande")}
         <h1>Perfil</h1>
         <p>${texto(estado.perfil.nome)}</p>
+        <p class="muted">${texto(estado.usuario && estado.usuario.email ? estado.usuario.email : "")}</p>
         <p>${texto(nomeMunicipio(r.municipioId))} · São Paulo · ${texto(r.recorte)}</p>
         <div class="stats">
           <div class="stat fogo"><span>Ofensiva</span><strong>${estado.perfil.progresso.ofensiva}</strong></div>
@@ -839,13 +1136,14 @@
         </div>
         <p>Nacionais: ${r.verNacionais ? "sim" : "não"}. Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}</p>
-        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. Não há e-mail nem senha. Trocar de região refaz o catálogo e não apaga as matérias.</p>
+        <p class="aviso">${texto(avisoProgresso())} Trocar de região refaz o catálogo e não apaga as matérias.</p>
         <label class="campo">Nome ou apelido
           <input id="nome-perfil" type="text" maxlength="40" value="${texto(estado.perfil.nome)}">
         </label>
         <div class="acoes-inicio">
           <button class="btn principal gigante" id="trocar">Trocar região</button>
           <button class="btn" id="salvar-nome">Salvar nome</button>
+          <button class="btn" id="sair">Sair</button>
         </div>
       </section>
       ${htmlLevarProgresso(true)}`;
@@ -865,7 +1163,28 @@
       estado.tela = "onboarding";
       render();
     };
+    document.getElementById("sair").onclick = sairDaConta;
     ligarLevarProgresso();
+  }
+
+  async function sairDaConta() {
+    clearTimeout(salvarRemotoTimer);
+    if (estado.usuario && estado.perfil) await salvarRemoto();
+    const sb = criarCliente();
+    try {
+      if (sb) await sb.auth.signOut({ scope: "local" });
+    } catch (e) {
+      /* a sessão local some mesmo se a rede falhar depois */
+    }
+    estado.usuario = null;
+    estado.ocupadoAuth = false;
+    estado.falhaCarga = false;
+    estado.modoAuth = "entrar";
+    estado.mensagemAuth = "";
+    estado.erroAuth = false;
+    limparEstudoDaTela();
+    estado.tela = "entrar";
+    render();
   }
 
   function htmlLevarProgresso(podeBaixar) {
@@ -874,19 +1193,19 @@
     return `
       <section class="cartao">
         <h2>Levar o progresso</h2>
-        <p class="aviso">O progresso continua neste navegador até você baixar o arquivo. O arquivo guarda nome, região, filtros e progresso. Não pedimos e-mail nem senha.</p>
-        ${podeBaixar ? `<p class="acoes-inicio"><button class="btn principal gigante" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a conta local estiver pronta.</p>`}
+        <p class="aviso">${texto(avisoProgresso())} O arquivo guarda nome, região, filtros e progresso.</p>
+        ${podeBaixar ? `<p class="acoes-inicio"><button class="btn principal gigante" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a região estiver pronta.</p>`}
         <label class="campo">Restaurar um arquivo da Concurseira
           <input id="arquivo-progresso" type="file" accept="application/json,.json">
         </label>
-        <p class="muted">Restaurar substitui o progresso deste navegador, depois da sua confirmação. A Concurseira só lê o arquivo; não executa o conteúdo.</p>
+        <p class="muted">Restaurar substitui o progresso desta conta, depois da sua confirmação. A Concurseira só lê o arquivo; não executa o conteúdo.</p>
         <p id="msg-progresso" class="${classeMsg}">${texto(estado.mensagemProgresso || "")}</p>
         ${pendente ? `
           <div class="aviso" id="confirmar-restauracao">
-            <p>Restaurar o arquivo de <strong>${texto(pendente.nome)}</strong> substitui o nome, a região, os filtros e o progresso deste navegador.</p>
+            <p>Restaurar o arquivo de <strong>${texto(pendente.nome)}</strong> substitui o nome, a região, os filtros e o progresso desta conta.</p>
             <div class="linha">
               <button class="btn" type="button" id="cancelar-restauracao">Cancelar</button>
-              <button class="btn principal" type="button" id="confirmar-restauracao-btn">Substituir progresso deste navegador</button>
+              <button class="btn principal" type="button" id="confirmar-restauracao-btn">Substituir progresso desta conta</button>
             </div>
           </div>` : ""}
       </section>`;
@@ -929,7 +1248,7 @@
     estado.nomeRascunho = perfil.nome;
     estado.restauracaoPendente = null;
     estado.erroProgresso = false;
-    estado.mensagemProgresso = "Progresso restaurado neste navegador.";
+    estado.mensagemProgresso = "Progresso restaurado nesta conta.";
     estado.sessao = null;
     estado.tela = "inicio";
     salvar();
@@ -979,7 +1298,7 @@
       cancelar.onclick = () => {
         estado.restauracaoPendente = null;
         estado.erroProgresso = false;
-        estado.mensagemProgresso = "Restauração cancelada. O progresso deste navegador continua igual.";
+        estado.mensagemProgresso = "Restauração cancelada. O progresso desta conta continua igual.";
         render();
       };
     }
@@ -1441,6 +1760,7 @@
     estado.sessao = null;
     estado.concursoId = null;
     if (estado.tela !== "inicio") estado.festaHoje = null;
+    window.scrollTo(0, 0);
     render();
   });
 
@@ -1480,20 +1800,43 @@
     escolherAlternativa(n - 1);
   });
 
+  async function iniciarSessao() {
+    const sb = criarCliente();
+    if (!sb) {
+      estado.erroAuth = true;
+      estado.mensagemAuth = "Não foi possível carregar o serviço de contas. Confira a conexão e tente de novo.";
+      estado.tela = "entrar";
+      render();
+      return;
+    }
+    try {
+      const { data, error } = await sb.auth.getUser();
+      if (error && C.ehFalhaDeRede(error)) {
+        estado.erroAuth = true;
+        estado.mensagemAuth = C.mensagemAuth(error, "sessao");
+        estado.tela = "entrar";
+        render();
+        return;
+      }
+      if (data && data.user) {
+        await entrarComUsuario(data.user);
+        return;
+      }
+    } catch (e) {
+      estado.erroAuth = true;
+      estado.mensagemAuth = C.mensagemAuth(e, "sessao");
+    }
+    estado.usuario = null;
+    limparEstudoDaTela();
+    estado.tela = "entrar";
+    render();
+  }
+
   fetch("js/municipios.json")
     .then((r) => r.json())
     .then((lista) => {
       estado.municipios = lista;
-      const salvo = carregar();
-      if (salvo && salvo.regiao && salvo.regiao.municipioId) {
-        estado.perfil = salvo;
-        garantirProgresso(estado.perfil);
-        estado.nomeRascunho = salvo.nome || "";
-        estado.tela = salvo.nome ? "inicio" : "conta";
-      } else {
-        estado.tela = "conta";
-      }
-      render();
+      return iniciarSessao();
     })
     .catch(() => {
       app.innerHTML = `<section class="cartao"><p>Não foi possível carregar a lista de municípios.</p></section>`;
