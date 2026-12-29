@@ -270,14 +270,26 @@ input:focus, select:focus {
   border-color: var(--verde);
 }
 
-.comando {
-  background: #eef9ff;
-  border: 2px solid #bde9ff;
-  padding: 12px 14px;
-  border-radius: 14px;
+.comando-linha {
+  margin: 0 0 10px;
+  color: var(--azul-escuro);
+  font-size: 0.95rem;
+  font-weight: 900;
+}
+.enunciado {
+  margin: 0 0 8px;
+  font-size: 1.22rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.dica-curta {
+  margin: 0 0 10px;
+  color: var(--suave);
+  font-size: 0.85rem;
   font-weight: 800;
 }
-.estilo { font-size: 0.95rem; color: var(--suave); }
+.ensino-depois { margin-top: 8px; }
+.estilo { font-size: 0.95rem; color: var(--suave); margin: 8px 0; }
 
 .alternativa {
   display: flex;
@@ -612,6 +624,8 @@ body.em-licao .sub { display: none; }
 body.em-licao .app { padding-bottom: 148px; }
 body.em-licao .cartao > .progresso { display: none; }
 body.em-licao .cartao:last-of-type { margin-bottom: 8px; }
+body.em-licao .cartao-questao { padding: 16px 16px 12px; }
+body.em-licao .alternativa { margin: 8px 0; padding: 12px; }
 
 @media (max-width: 899px) {
   .nav {

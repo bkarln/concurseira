@@ -95,7 +95,30 @@
   }
 
   function avisoProgresso() {
-    return "A conta em que você entrou guarda o estudo. O arquivo continua útil como cópia.";
+    return "A conta guarda o estudo. O arquivo continua útil como cópia.";
+  }
+
+  function comandoUmaLinha(q) {
+    const bruto = String(q && q.comando ? q.comando : "");
+    const linha = bruto.replace(/\s+/g, " ").trim();
+    if (!linha || linha.length > 80 || bruto.indexOf("\n") !== -1) return "";
+    return linha;
+  }
+
+  function htmlComandoCurto(q) {
+    const linha = comandoUmaLinha(q);
+    return linha ? `<p class="comando-linha">${texto(linha)}</p>` : "";
+  }
+
+  function htmlEnsinoDepois(q) {
+    const estilo = DATA.estilosBanca[q.bancaEstilo] || "";
+    let html = `<div class="ensino-depois" id="ensino-depois">`;
+    if (estilo) html += `<p class="estilo">${texto(estilo)}</p>`;
+    if (q.formato === "certo_errado" && estado.sessao && estado.sessao.modo !== "simulado") {
+      html += `<p class="aviso">No certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
+    }
+    html += `</div>`;
+    return html;
   }
 
   function criarCliente() {
@@ -528,13 +551,12 @@
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>${criar ? "Criar conta" : "Entrar"}</h1>
-        <p>Use e-mail e senha. A conta guarda o estudo.</p>
         <div class="abas-auth">
           <button class="btn${criar ? "" : " marcado"}" type="button" id="modo-entrar">Entrar</button>
           <button class="btn${criar ? " marcado" : ""}" type="button" id="modo-criar">Criar conta</button>
         </div>
-        ${criar ? `<p class="aviso">Depois de criar a conta, abra o e-mail de confirmação. Só então você consegue entrar.</p>` : ""}
-        <p class="aviso">${texto(avisoProgresso())} Sem entrar, o estudo desta conta não aparece.</p>
+        ${criar ? `<p class="aviso">Confirme o e-mail antes de entrar.</p>` : ""}
+        <p class="aviso">${texto(avisoProgresso())}</p>
         <label class="campo">E-mail
           <input id="email" type="email" maxlength="120" value="${texto(estado.emailRascunho)}" placeholder="seu@email.com" autocomplete="email">
         </label>
@@ -638,7 +660,7 @@
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>Como você quer ser chamada?</h1>
-        <p>Informe um nome ou apelido. A conta já está aberta com ${texto(estado.usuario && estado.usuario.email ? estado.usuario.email : "o seu e-mail")}.</p>
+        <p class="muted">${texto(estado.usuario && estado.usuario.email ? estado.usuario.email : "")}</p>
         <p class="aviso">${texto(avisoProgresso())}</p>
         <label class="campo">Nome ou apelido
           <input id="nome" type="text" maxlength="40" value="${texto(nomeAtual)}" placeholder="Como prefere ser chamada" autocomplete="nickname">
@@ -677,7 +699,7 @@
         <section class="cartao">
           ${htmlPassos(1, 4)}
           <h1>Onde você vai prestar concurso?</h1>
-          <p>A primeira versão cobre São Paulo. A lista de municípios vem do IBGE.</p>
+          <p class="muted">São Paulo</p>
           <label class="campo">UF
             <select id="uf">
               <option value="SP">São Paulo</option>
@@ -727,11 +749,10 @@
         <section class="cartao">
           ${htmlPassos(2, 4)}
           <h1>Capital, interior ou os dois?</h1>
-          <p>Você estuda a partir de <strong>${texto(nomeMunicipio(r.municipioId))}</strong>.</p>
+          <p class="muted">${texto(nomeMunicipio(r.municipioId))}</p>
           <div class="linha" id="recorte"></div>
           <label class="campo"><span><input type="checkbox" id="nacionais" ${r.verNacionais ? "checked" : ""}> Ver também concursos nacionais</span></label>
           <label class="campo"><span><input type="checkbox" id="outras" ${r.verOutrasCidades ? "checked" : ""}> Ver concursos de outras cidades de São Paulo</span></label>
-          <p class="muted">Sem essa marca, concurso municipal de outra cidade fica de fora.</p>
           <div class="linha">
             <button class="btn" id="voltar">Voltar</button>
             <button class="btn principal" id="seguir">Continuar</button>
@@ -757,10 +778,8 @@
         <section class="cartao">
           ${htmlPassos(3, 4)}
           <h1>Escolaridade</h1>
-          <p>Pode marcar mais de uma.</p>
           <div class="linha" id="esc"></div>
           <h2>Tipo de concurso</h2>
-          <p class="muted">Se pular, a trilha administrativa aparece junto com prefeitura, câmara e autarquia do recorte.</p>
           <div class="linha" id="fam"></div>
           <div class="linha">
             <button class="btn" id="voltar">Voltar</button>
@@ -804,7 +823,6 @@
         <p>Capital/interior: ${texto(recorteNome)}.</p>
         <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}.</p>
         <p class="aviso">${texto(DATA.avisoCatalogo)}</p>
-        <p class="muted">${texto(avisoProgresso())}</p>
         <div class="linha">
           <button class="btn" id="voltar">Voltar</button>
           <button class="btn principal gigante" id="confirmar">Confirmar e ir para a lição</button>
@@ -861,13 +879,13 @@
       <section class="cartao inicio-jogo">
         ${htmlMascote("mascote-grande")}
         <h1>Lição do dia</h1>
-        <p>${texto(estado.perfil.nome)}, meta curta: uma lição de 8 a 12 minutos. ${feita ? "A lição de hoje já foi feita. Você pode treinar de novo." : "Concluir a lição mantém a ofensiva."}</p>
+        <p class="muted">${texto(estado.perfil.nome)}</p>
         <div class="stats">
           <div class="stat fogo${festa ? " pulso" : ""}"><span>Ofensiva</span><strong>${p.ofensiva} ${p.ofensiva === 1 ? "dia" : "dias"}</strong></div>
           <div class="stat meta${festa ? " pulso" : ""}"><span>Meta de hoje</span><strong>${feita ? "Feita" : "1 lição"}</strong></div>
         </div>
-        <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"} neste recorte</p>
-        <p class="muted">${texto(avisoProgresso())}</p>
+        <p class="muted">${texto(nomeMunicipio(estado.perfil.regiao.municipioId))} · ${n} concurso${n === 1 ? "" : "s"}</p>
+        <p class="aviso">${texto(avisoProgresso())}</p>
         ${estado.mensagemProgresso ? `<p class="${estado.erroProgresso ? "ruim" : "ok"}">${texto(estado.mensagemProgresso)}</p>` : ""}
         <div class="acoes-inicio">
           <button class="btn principal gigante" id="comecar">${feita ? "Treinar de novo" : "Começar"}</button>
@@ -876,10 +894,6 @@
             <button class="btn" id="simulado">Simulado curto</button>
           </div>
         </div>
-      </section>
-      <section class="cartao">
-        <h2>Como a questão é ensinada</h2>
-        <p>Ler o comando, olhar o estilo da banca, responder, eliminar alternativas, conferir o gabarito e ler a explicação. Se errar, a mesma habilidade volta ainda nesta lição.</p>
       </section>`;
     document.getElementById("comecar").onclick = () => { estado.festaHoje = null; iniciarLicao("licao"); };
     document.getElementById("revisao").onclick = () => { estado.festaHoje = null; iniciarLicao("revisao"); };
@@ -889,7 +903,7 @@
 
   function telaTrilha() {
     const prog = estado.perfil.progresso.habilidades;
-    app.innerHTML = `<section class="cartao"><h1>Trilha</h1><p class="muted">A habilidade fica avançada com pelo menos 3 acertos e depois de passar pelo loop de ensino, inclusive quando você erra e lê a explicação.</p></section>`;
+    app.innerHTML = `<section class="cartao"><h1>Trilha</h1></section>`;
     DATA.materias.forEach((m, mi) => {
       const bloco = document.createElement("section");
       bloco.className = "unidade";
@@ -908,7 +922,7 @@
         bola.setAttribute("aria-label", "Treinar " + h.nome);
         const info = document.createElement("div");
         info.className = "no-info";
-        info.innerHTML = `<strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${texto(h.ensino)}</div><div class="muted">${p.acertos}/${p.vistas || 0} · ${avancada ? "Passou pelo loop e acertou o bastante." : (p.loop ? "Já passou pelo loop. Faltam acertos para avançar." : "Ainda não passou pelo loop desta habilidade.")}</div>`;
+        info.innerHTML = `<strong>${texto(h.nome)}</strong>${avancada ? ' <span class="pill avancada">Avançada</span>' : ""}<div class="muted">${p.acertos}/${p.vistas || 0}</div>`;
         const btn = document.createElement("button");
         btn.className = "btn principal";
         btn.textContent = "Treinar";
@@ -959,9 +973,8 @@
     const lista = concursosFiltrados();
     app.innerHTML = `
       <section class="cartao">
-        <h1>Concursos do recorte</h1>
-        <p>${texto(DATA.avisoCatalogo)}</p>
-        <p class="muted">Conferido em 28/12/2026. A fonte do cartão é o site da banca. Isto não é a lista de todos os concursos da cidade.</p>
+        <h1>Concursos</h1>
+        <p class="aviso">${texto(DATA.avisoCatalogo)}</p>
       </section>`;
     if (!lista.length) {
       const motivo = diagnosticoVazio();
@@ -988,12 +1001,12 @@
         <p class="pill">${texto(situacaoLabel(situacaoDoConcurso(c)))}</p>
         <h2>${texto(c.orgao)}</h2>
         <p class="meta-linha">${texto(cargos)} · ${texto(c.banca)} · ${texto(c.esfera)} · ${texto(c.familia)}</p>
-        <p>Escolaridade: ${texto(escolaridadeLabel(c.escolaridades))} · Tipo: ${texto(tipoLabel(c.tipo))}</p>
-        <p>${texto(c.prazo || "")}</p>
+        <p class="muted">${texto(escolaridadeLabel(c.escolaridades))} · ${texto(tipoLabel(c.tipo))}</p>
+        ${c.prazo ? `<p class="muted">${texto(c.prazo)}</p>` : ""}
         ${c.lotacao ? `<p class="muted">${texto(c.lotacao)}</p>` : ""}
         ${htmlAvisoEstadual(c)}
         ${c.aviso ? `<p class="aviso">${texto(c.aviso)}</p>` : ""}
-        <p class="muted">Conferido em ${texto(c.conferidoEm)}. <a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Abrir site da banca</a></p>
+        <p class="muted"><a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Site da banca</a></p>
         <button class="btn principal gigante abrir-concurso" type="button">Abrir concurso</button>`;
       card.querySelector(".abrir-concurso").onclick = () => {
         estado.concursoId = c.id;
@@ -1028,8 +1041,7 @@
         ${c.aviso ? `<p class="aviso">${texto(c.aviso)}</p>` : ""}
         <p><a href="${texto(c.editalUrl)}" target="_blank" rel="noopener">Abrir site da banca</a></p>
         <h2>Matérias da trilha</h2>
-        <p>${texto(materias)}</p>
-        <p>A primeira versão não promete o edital inteiro.</p>
+        <p class="muted">${texto(materias)}</p>
         <button class="btn" id="voltar-catalogo">Voltar aos concursos</button>
       </section>`;
     document.getElementById("voltar-catalogo").onclick = () => {
@@ -1046,7 +1058,6 @@
     app.innerHTML = `
       <section class="cartao cartao-jogo">
         <h1>Filtros</h1>
-        <p>Os filtros se somam por E. Dentro do mesmo filtro, várias marcas somam por OU. A região continua valendo.</p>
         <label class="campo">Órgão <input id="orgao" type="text" value="${texto(f.orgao)}"></label>
         <label class="campo">Cargo <input id="cargo" type="text" value="${texto(f.cargo)}"></label>
         <div class="bloco-filtro"><h2>Esfera</h2><div class="linha" id="esfera"></div></div>
@@ -1064,7 +1075,6 @@
         </div>
         <div class="bloco-filtro"><h2>Matéria</h2><div class="linha" id="materia"></div></div>
         <div class="bloco-filtro"><h2>Modo de estudo</h2><div class="linha" id="modo"></div></div>
-        <p class="muted">O modo não esconde concurso. Ele escolhe de onde saem as questões.</p>
         <button class="btn principal gigante" id="salvar">Salvar filtros</button>
       </section>`;
     function guardarCampos() {
@@ -1134,9 +1144,9 @@
           <div class="stat fogo"><span>Ofensiva</span><strong>${estado.perfil.progresso.ofensiva}</strong></div>
           <div class="stat meta"><span>Lições</span><strong>${estado.perfil.progresso.licoes}</strong></div>
         </div>
-        <p>Nacionais: ${r.verNacionais ? "sim" : "não"}. Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}.</p>
-        <p>Escolaridade: ${texto(escolaridadeLabel(r.escolaridade))}</p>
-        <p class="aviso">${texto(avisoProgresso())} Trocar de região refaz o catálogo e não apaga as matérias.</p>
+        <p class="muted">Nacionais: ${r.verNacionais ? "sim" : "não"} · Outras cidades: ${r.verOutrasCidades ? "sim" : "não"}</p>
+        <p class="muted">${texto(escolaridadeLabel(r.escolaridade))}</p>
+        <p class="aviso">${texto(avisoProgresso())}</p>
         <label class="campo">Nome ou apelido
           <input id="nome-perfil" type="text" maxlength="40" value="${texto(estado.perfil.nome)}">
         </label>
@@ -1193,12 +1203,11 @@
     return `
       <section class="cartao">
         <h2>Levar o progresso</h2>
-        <p class="aviso">${texto(avisoProgresso())} O arquivo guarda nome, região, filtros e progresso.</p>
-        ${podeBaixar ? `<p class="acoes-inicio"><button class="btn principal gigante" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil, depois que a região estiver pronta.</p>`}
-        <label class="campo">Restaurar um arquivo da Concurseira
+        <p class="aviso">${texto(avisoProgresso())}</p>
+        ${podeBaixar ? `<p class="acoes-inicio"><button class="btn principal gigante" type="button" id="baixar-progresso">Baixar progresso</button></p>` : `<p class="muted">O download fica no perfil.</p>`}
+        <label class="campo">Restaurar arquivo
           <input id="arquivo-progresso" type="file" accept="application/json,.json">
         </label>
-        <p class="muted">Restaurar substitui o progresso desta conta, depois da sua confirmação. A Concurseira só lê o arquivo; não executa o conteúdo.</p>
         <p id="msg-progresso" class="${classeMsg}">${texto(estado.mensagemProgresso || "")}</p>
         ${pendente ? `
           <div class="aviso" id="confirmar-restauracao">
@@ -1376,7 +1385,7 @@
       modo,
       questoes,
       indice: 0,
-      fase: modo === "simulado" ? "responder" : "comando",
+      fase: "responder",
       ensino,
       primeira: !!estado.perfil.primeiraLicao && modo === "licao",
       comandoLido: false,
@@ -1412,54 +1421,42 @@
     if (h) h.loop = true;
   }
 
+  function htmlQuestaoFoco(q, s) {
+    let html = "";
+    if (s.primeira && s.indice === 0 && s.fase !== "explicar") {
+      html += `<p class="dica-curta">Toque na alternativa e depois em Conferir.</p>`;
+    }
+    html += htmlComandoCurto(q);
+    html += `<p class="enunciado">${texto(q.enunciado)}</p>`;
+    return html;
+  }
+
   function telaLicao() {
     const s = estado.sessao;
     const q = questaoAtual();
     if (!q) { finalizar(); return; }
-    const total = s.questoes.length;
-    const pct = Math.round((s.indice / total) * 100);
-    const estilo = DATA.estilosBanca[q.bancaEstilo] || ("Estilo " + q.bancaEstilo);
-    let corpo = "";
-
-    if (s.modo !== "simulado" && s.indice === 0 && s.fase === "comando" && s.ensino) {
-      corpo += `<section class="cartao"><p class="pill">Habilidade</p><h1>${texto(s.ensino.nome)}</h1><p>${texto(s.ensino.ensino)}</p></section>`;
-    }
-    if (s.primeira && s.indice === 0 && s.fase === "comando") {
-      corpo += `<section class="cartao"><p>Nesta primeira lição, toque no comando antes de responder. O caminho é: comando, estilo, resposta, eliminação, gabarito e explicação.</p></section>`;
-    }
-
-    corpo += `<section class="cartao">
-      <div class="progresso"><span style="width:${pct}%"></span></div>
-      <p class="muted">${s.modo === "simulado" ? "Simulado" : "Questão"} ${s.indice + 1} de ${total}${s.modo === "simulado" ? " · " + tempoDecorrido(s.inicio) : ""}</p>`;
+    let corpo = `<section class="cartao cartao-questao">`;
 
     if (s.modo === "simulado" && s.fase !== "explicar") {
-      corpo += `<p class="aviso">${texto(s.avisoFormato || "")} ${s.formatoSimulado === "certo_errado" || q.formato === "certo_errado" ? "No certo ou errado, erro anula acerto e branco vale zero." : "Simulado curto. Não é uma prova oficial inteira."}</p>`;
-      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
-      corpo += `<p>${texto(q.enunciado)}</p>`;
+      corpo += `<p class="muted">${tempoDecorrido(s.inicio)}</p>`;
+      if (s.formatoSimulado === "certo_errado" || q.formato === "certo_errado") {
+        corpo += `<p class="aviso">Erro anula acerto. Branco vale zero.</p>`;
+      }
+      corpo += htmlQuestaoFoco(q, s);
       corpo += `<div id="alts"></div>`;
       corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao linha"><button class="btn" id="branco">Deixar em branco</button><button class="btn principal" id="proxima-sim" ${s.escolha == null && !s.branco ? "disabled" : ""}>Confirmar</button></div>`;
-    } else if (s.fase === "comando") {
-      corpo += `<div class="comando" id="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
-      corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="li-comando">${s.primeira ? "Li o comando" : "Continuar"}</button></div>`;
-    } else if (s.fase === "estilo") {
-      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
-      corpo += `<p class="estilo">${texto(estilo)}</p>`;
-      corpo += `<p>${texto(q.enunciado)}</p>`;
-      corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="ir-responder">Responder</button></div>`;
     } else if (s.fase === "responder" || s.fase === "eliminar") {
-      corpo += `<div class="comando"><strong>Comando:</strong> ${texto(q.comando)}</div>`;
-      corpo += `<p class="estilo">${texto(estilo)}</p>`;
-      if (q.formato === "certo_errado") corpo += `<p class="aviso">No treino de certo ou errado, chutar tem custo quando o edital desconta o erro.</p>`;
-      corpo += `<p>${texto(q.enunciado)}</p><div id="alts"></div>`;
-      if (q.formato === "multipla") corpo += `<p class="muted">Toque de novo numa alternativa para descartá-la. Isso é opcional e não muda a nota.</p>`;
+      corpo += htmlQuestaoFoco(q, s);
+      corpo += `<div id="alts"></div>`;
       corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="conferir" ${s.escolha == null ? "disabled" : ""}>Conferir</button></div>`;
     } else if (s.fase === "explicar") {
       const ultimo = s.resultados[s.resultados.length - 1];
       marcarLoop(q.habilidade);
       salvar();
+      corpo += htmlQuestaoFoco(q, s);
       corpo += htmlFeedbackLicao(q, ultimo);
       corpo += htmlExplicacaoLicao(q, ultimo);
+      corpo += htmlEnsinoDepois(q);
       corpo += `<div id="alts"></div>`;
       corpo += `</section><div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"><button class="btn principal gigante" id="seguir">Seguir</button></div>`;
     } else {
@@ -1469,10 +1466,6 @@
 
     montarAlternativas(q, s.fase === "explicar");
 
-    const li = document.getElementById("li-comando");
-    if (li) li.onclick = () => { s.comandoLido = true; s.fase = "estilo"; render(); };
-    const ir = document.getElementById("ir-responder");
-    if (ir) ir.onclick = () => { s.fase = "responder"; render(); };
     const conferir = document.getElementById("conferir");
     if (conferir) conferir.onclick = () => registrarResposta(false);
     const seguir = document.getElementById("seguir");
@@ -1482,10 +1475,7 @@
     const prox = document.getElementById("proxima-sim");
     if (prox) prox.onclick = confirmarSimulado;
     if (s.fase === "explicar") revelarFeedback();
-    else {
-      const ultimo = document.querySelector("#alts .alternativa:last-child") || document.querySelector("#app .cartao:last-of-type");
-      liberarEspacoDaBarra(ultimo);
-    }
+    else window.scrollTo(0, 0);
   }
 
   function htmlFeedbackLicao(q, ultimo) {
@@ -1614,12 +1604,11 @@
     marcarLoop(q.habilidade);
     salvar();
     if (!document.getElementById("feedback-licao")) {
-      alts.insertAdjacentHTML("beforebegin", htmlFeedbackLicao(q, ultimo) + htmlExplicacaoLicao(q, ultimo));
+      alts.insertAdjacentHTML("beforebegin", htmlFeedbackLicao(q, ultimo) + htmlExplicacaoLicao(q, ultimo) + htmlEnsinoDepois(q));
     }
+    const dica = cartao.querySelector(".dica-curta");
+    if (dica) dica.remove();
     pintarAlternativas(true);
-    cartao.querySelectorAll(".muted").forEach((el) => {
-      if (/descartá-la/.test(el.textContent)) el.remove();
-    });
     let acoes = document.querySelector("#app .acoes-licao");
     if (!acoes) {
       cartao.insertAdjacentHTML("afterend", `<div class="acoes-licao-espaco" aria-hidden="true"></div><div class="acoes-licao"></div>`);
@@ -1703,7 +1692,7 @@
       return;
     }
     s.indice += 1;
-    s.fase = s.modo === "simulado" ? "explicar" : "comando";
+    s.fase = s.modo === "simulado" ? "explicar" : "responder";
     s.escolha = s.modo === "simulado" && s.resultados[s.indice] ? s.resultados[s.indice].escolha : null;
     s.descartadas = [];
     s.branco = false;
@@ -1784,9 +1773,7 @@
     if (!q) return;
     if (e.key === "Enter") {
       e.preventDefault();
-      if (s.fase === "comando") cliqueSePuder("li-comando");
-      else if (s.fase === "estilo") cliqueSePuder("ir-responder");
-      else if (s.modo === "simulado" && s.fase !== "explicar") cliqueSePuder("proxima-sim");
+      if (s.modo === "simulado" && s.fase !== "explicar") cliqueSePuder("proxima-sim");
       else if (s.fase === "responder" || s.fase === "eliminar") cliqueSePuder("conferir");
       else if (s.fase === "explicar") cliqueSePuder("seguir");
       return;
